@@ -29,7 +29,7 @@ func getProfile(service ProfileService) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
 		value, err := service.Get(request.Context(), identityFrom(request.Context()))
 		if err != nil {
-			mapError(w, err)
+			mapError(w, request, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, profileDTO(value))
@@ -53,7 +53,7 @@ func updateProfile(service ProfileService) http.HandlerFunc {
 
 		value, err := service.Update(request.Context(), identityFrom(request.Context()), input.DisplayName, input.AutoExpandCSharp)
 		if err != nil {
-			mapError(w, err)
+			mapError(w, request, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, profileDTO(value))
@@ -81,7 +81,7 @@ func putAvatar(service ProfileService) http.HandlerFunc {
 
 		value, err := service.PutAvatar(request.Context(), identityFrom(request.Context()), declaredType, data)
 		if err != nil {
-			mapError(w, err)
+			mapError(w, request, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, profileDTO(value))
@@ -92,7 +92,7 @@ func getAvatar(service ProfileService) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
 		body, contentType, err := service.OpenAvatar(request.Context(), identityFrom(request.Context()))
 		if err != nil {
-			mapError(w, err)
+			mapError(w, request, err)
 			return
 		}
 		defer body.Close()
@@ -108,7 +108,7 @@ func deleteAvatar(service ProfileService) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
 		value, err := service.DeleteAvatar(request.Context(), identityFrom(request.Context()))
 		if err != nil {
-			mapError(w, err)
+			mapError(w, request, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, profileDTO(value))

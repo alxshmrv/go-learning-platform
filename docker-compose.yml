@@ -1,9 +1,12 @@
 name: go-learning-platform
 
 x-postgres-environment: &postgres-environment
-  POSTGRES_USER: platform
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-platform-password}
-  POSTGRES_DB: platform
+  POSTGRES_USER: platform_bootstrap
+  POSTGRES_PASSWORD: ${POSTGRES_BOOTSTRAP_PASSWORD:-local-postgres-bootstrap-password}
+  POSTGRES_DB: postgres
+  POSTGRES_BOOTSTRAP_PASSWORD: ${POSTGRES_BOOTSTRAP_PASSWORD:-local-postgres-bootstrap-password}
+  POSTGRES_MIGRATOR_PASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:-local-postgres-migrator-password}
+  POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-local-postgres-app-password}
   KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-local-keycloak-db-password}
 
 x-keycloak-environment: &keycloak-environment
@@ -13,7 +16,7 @@ x-keycloak-environment: &keycloak-environment
   KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-local-keycloak-db-password}
   KC_HTTP_ENABLED: "true"
   KC_HTTP_PORT: "18081"
-  KC_HOSTNAME: http://keycloak.localhost:${KEYCLOAK_PORT:-18081}
+  KC_HOSTNAME: http://keycloak.localhost:18081
   KC_HEALTH_ENABLED: "true"
   KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-platform-admin}
   KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-local-keycloak-admin-password}
@@ -27,22 +30,39 @@ services:
       - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U platform -d platform"]
+      test: ["CMD-SHELL", "pg_isready -U platform_bootstrap -d postgres"]
       interval: 5s
       timeout: 3s
       retries: 12
       start_period: 5s
 
+  platform-postgres-bootstrap:
+    image: postgres:18.4-alpine3.23@sha256:996d0920e4ff9df1fc19dacb904492f3c1ec0ec1cc338f0ad7123be7731c5f5e
+    entrypoint: ["/docker-entrypoint-initdb.d/00-bootstrap-platform.sh"]
+    environment:
+      PGHOST: platform-postgres
+      POSTGRES_BOOTSTRAP_PASSWORD: ${POSTGRES_BOOTSTRAP_PASSWORD:-local-postgres-bootstrap-password}
+      POSTGRES_MIGRATOR_PASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:-local-postgres-migrator-password}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-local-postgres-app-password}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-local-keycloak-db-password}
+      LEGACY_PLATFORM_PASSWORD: ${POSTGRES_PASSWORD:-local-platform-password}
+    volumes:
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
+    depends_on:
+      platform-postgres:
+        condition: service_healthy
+    restart: "no"
+
   platform-migrator:
     image: go-learning-platform-api:local
     pull_policy: never
     environment:
-      DATABASE_URL: postgres://platform:${POSTGRES_PASSWORD:-local-platform-password}@platform-postgres:5432/platform?sslmode=disable
+      DATABASE_URL: postgres://platform_migrator:${POSTGRES_MIGRATOR_PASSWORD:-local-postgres-migrator-password}@platform-postgres:5432/platform?sslmode=disable
     command: ["/usr/local/bin/migrate", "up"]
     entrypoint: []
     depends_on:
-      platform-postgres:
-        condition: service_healthy
+      platform-postgres-bootstrap:
+        condition: service_completed_successfully
     restart: "no"
 
   platform-keycloak:
@@ -52,10 +72,10 @@ services:
     environment: *keycloak-environment
     command: ["start-dev", "--import-realm"]
     depends_on:
-      platform-postgres:
-        condition: service_healthy
+      platform-postgres-bootstrap:
+        condition: service_completed_successfully
     ports:
-      - "127.0.0.1:${KEYCLOAK_PORT:-18081}:18081"
+      - "127.0.0.1:18081:18081"
     networks:
       default:
         aliases:
@@ -122,8 +142,8 @@ services:
     image: go-learning-platform-api:local
     environment:
       HTTP_ADDR: ":5200"
-      DATABASE_URL: postgres://platform:${POSTGRES_PASSWORD:-local-platform-password}@platform-postgres:5432/platform?sslmode=disable
-      OIDC_ISSUER_URL: http://keycloak.localhost:${KEYCLOAK_PORT:-18081}/realms/platform
+      DATABASE_URL: postgres://platform_app:${POSTGRES_APP_PASSWORD:-local-postgres-app-password}@platform-postgres:5432/platform?sslmode=disable
+      OIDC_ISSUER_URL: http://keycloak.localhost:18081/realms/platform
       OIDC_AUDIENCE: platform-api
       S3_ENDPOINT: http://platform-minio:9000
       S3_REGION: us-east-1
@@ -131,7 +151,7 @@ services:
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-local-minio-password}
       S3_BUCKET: ${S3_BUCKET:-platform-private}
     ports:
-      - "127.0.0.1:${API_PORT:-5200}:5200"
+      - "127.0.0.1:5200:5200"
     depends_on:
       platform-migrator:
         condition: service_completed_successfully
@@ -151,14 +171,14 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_OIDC_URL: http://keycloak.localhost:${KEYCLOAK_PORT:-18081}
+        VITE_OIDC_URL: http://keycloak.localhost:18081
         VITE_OIDC_REALM: platform
         VITE_OIDC_CLIENT_ID: platform-web
     depends_on:
       platform-api:
         condition: service_healthy
     ports:
-      - "${FRONTEND_PORT:-3100}:80"
+      - "3100:80"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1/"]

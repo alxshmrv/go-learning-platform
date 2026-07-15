@@ -32,9 +32,13 @@ func (testVerifier) Verify(_ context.Context, token string) (auth.Identity, erro
 type testProfiles struct {
 	value  profile.Profile
 	avatar []byte
+	getErr error
 }
 
 func (service *testProfiles) Get(_ context.Context, identity auth.Identity) (profile.Profile, error) {
+	if service.getErr != nil {
+		return profile.Profile{}, service.getErr
+	}
 	if service.value.Subject == "" {
 		service.value = profile.Profile{Subject: identity.Subject, DisplayName: identity.PreferredUsername}
 	}
@@ -172,5 +176,38 @@ func TestRequestIDIsPreserved(t *testing.T) {
 	newTestHandler(&testProfiles{}).ServeHTTP(recorder, request)
 	if got := recorder.Header().Get(requestIDHeader); got != requestID {
 		t.Fatalf("request id = %q", got)
+	}
+}
+
+func TestInternalFailureIsLoggedOnceWithRequestOutcome(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&output, nil))
+	handler := NewHandler(logger, Dependencies{
+		Verifier: testVerifier{}, Profiles: &testProfiles{getErr: errors.New("database unavailable")},
+		Readiness: func(context.Context) error { return nil },
+	})
+	recorder := httptest.NewRecorder()
+	request := authenticatedRequest(http.MethodGet, "/api/v1/profile", "student-token", nil)
+	request.Header.Set(requestIDHeader, "request-500")
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d", recorder.Code)
+	}
+	logLine := output.String()
+	for _, expected := range []string{
+		`"level":"ERROR"`,
+		`"request_id":"request-500"`,
+		`"route":"GET /api/v1/profile"`,
+		`"status":500`,
+		`"response_bytes":`,
+		`"cause":"database unavailable"`,
+	} {
+		if !strings.Contains(logLine, expected) {
+			t.Fatalf("log = %q, missing %q", logLine, expected)
+		}
+	}
+	if strings.Count(logLine, "http request") != 1 {
+		t.Fatalf("log = %q, want one request record", logLine)
 	}
 }

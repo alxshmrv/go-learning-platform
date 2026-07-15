@@ -3,7 +3,7 @@ package config
 import "testing"
 
 func TestLoadAPI(t *testing.T) {
-	t.Setenv("DATABASE_URL", "postgres://platform:secret@postgres/platform")
+	t.Setenv("DATABASE_URL", "postgres://platform_app:secret@postgres/platform")
 	t.Setenv("OIDC_ISSUER_URL", "http://keycloak.localhost:18081/realms/platform")
 	t.Setenv("S3_ENDPOINT", "http://minio:9000")
 	t.Setenv("S3_ACCESS_KEY", "platform")

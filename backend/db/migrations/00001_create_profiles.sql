@@ -17,5 +17,7 @@ CREATE TABLE user_profiles (
     )
 );
 
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE user_profiles TO platform_app;
+
 -- +goose Down
 DROP TABLE user_profiles;

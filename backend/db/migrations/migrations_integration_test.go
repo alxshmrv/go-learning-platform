@@ -39,6 +39,9 @@ func TestMigrationsApplyAndRollbackOnPostgres(t *testing.T) {
 		t.Fatalf("open database: %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
+	if _, err := database.ExecContext(ctx, "CREATE ROLE platform_app"); err != nil {
+		t.Fatalf("create runtime role: %v", err)
+	}
 
 	provider, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files)
 	if err != nil {

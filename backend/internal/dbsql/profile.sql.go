@@ -12,25 +12,56 @@ import (
 )
 
 const clearProfileAvatar = `-- name: ClearProfileAvatar :one
-UPDATE user_profiles
-SET
-    avatar_object_key = NULL,
-    avatar_content_type = NULL,
-    updated_at = CURRENT_TIMESTAMP
-WHERE subject = $1
-RETURNING
-    subject,
-    display_name,
-    auto_expand_csharp,
-    avatar_object_key,
-    avatar_content_type,
-    created_at,
-    updated_at
+WITH previous AS MATERIALIZED (
+    SELECT avatar_object_key
+    FROM user_profiles
+    WHERE user_profiles.subject = $1
+    FOR UPDATE
+),
+updated AS (
+    UPDATE user_profiles
+    SET
+        avatar_object_key = NULL,
+        avatar_content_type = NULL,
+        updated_at = CURRENT_TIMESTAMP
+    FROM previous
+    WHERE user_profiles.subject = $1
+    RETURNING
+        user_profiles.subject,
+        user_profiles.display_name,
+        user_profiles.auto_expand_csharp,
+        user_profiles.avatar_object_key,
+        user_profiles.avatar_content_type,
+        user_profiles.created_at,
+        user_profiles.updated_at
+)
+SELECT
+    updated.subject,
+    updated.display_name,
+    updated.auto_expand_csharp,
+    updated.avatar_object_key,
+    updated.avatar_content_type,
+    updated.created_at,
+    updated.updated_at,
+    previous.avatar_object_key AS previous_avatar_object_key
+FROM updated
+CROSS JOIN previous
 `
 
-func (q *Queries) ClearProfileAvatar(ctx context.Context, subject string) (UserProfile, error) {
+type ClearProfileAvatarRow struct {
+	Subject                 string             `json:"subject"`
+	DisplayName             string             `json:"display_name"`
+	AutoExpandCsharp        bool               `json:"auto_expand_csharp"`
+	AvatarObjectKey         pgtype.Text        `json:"avatar_object_key"`
+	AvatarContentType       pgtype.Text        `json:"avatar_content_type"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+	PreviousAvatarObjectKey pgtype.Text        `json:"previous_avatar_object_key"`
+}
+
+func (q *Queries) ClearProfileAvatar(ctx context.Context, subject string) (ClearProfileAvatarRow, error) {
 	row := q.db.QueryRow(ctx, clearProfileAvatar, subject)
-	var i UserProfile
+	var i ClearProfileAvatarRow
 	err := row.Scan(
 		&i.Subject,
 		&i.DisplayName,
@@ -39,43 +70,25 @@ func (q *Queries) ClearProfileAvatar(ctx context.Context, subject string) (UserP
 		&i.AvatarContentType,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PreviousAvatarObjectKey,
 	)
 	return i, err
 }
 
-const ensureProfile = `-- name: EnsureProfile :one
+const createProfile = `-- name: CreateProfile :exec
 INSERT INTO user_profiles (subject, display_name)
 VALUES ($1, $2)
-ON CONFLICT (subject) DO UPDATE
-SET subject = EXCLUDED.subject
-RETURNING
-    subject,
-    display_name,
-    auto_expand_csharp,
-    avatar_object_key,
-    avatar_content_type,
-    created_at,
-    updated_at
+ON CONFLICT (subject) DO NOTHING
 `
 
-type EnsureProfileParams struct {
+type CreateProfileParams struct {
 	Subject     string `json:"subject"`
 	DisplayName string `json:"display_name"`
 }
 
-func (q *Queries) EnsureProfile(ctx context.Context, arg EnsureProfileParams) (UserProfile, error) {
-	row := q.db.QueryRow(ctx, ensureProfile, arg.Subject, arg.DisplayName)
-	var i UserProfile
-	err := row.Scan(
-		&i.Subject,
-		&i.DisplayName,
-		&i.AutoExpandCsharp,
-		&i.AvatarObjectKey,
-		&i.AvatarContentType,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+func (q *Queries) CreateProfile(ctx context.Context, arg CreateProfileParams) error {
+	_, err := q.db.Exec(ctx, createProfile, arg.Subject, arg.DisplayName)
+	return err
 }
 
 const getProfile = `-- name: GetProfile :one
@@ -106,32 +119,63 @@ func (q *Queries) GetProfile(ctx context.Context, subject string) (UserProfile, 
 	return i, err
 }
 
-const setProfileAvatar = `-- name: SetProfileAvatar :one
-UPDATE user_profiles
-SET
-    avatar_object_key = $2,
-    avatar_content_type = $3,
-    updated_at = CURRENT_TIMESTAMP
-WHERE subject = $1
-RETURNING
-    subject,
-    display_name,
-    auto_expand_csharp,
-    avatar_object_key,
-    avatar_content_type,
-    created_at,
-    updated_at
+const swapProfileAvatar = `-- name: SwapProfileAvatar :one
+WITH previous AS MATERIALIZED (
+    SELECT avatar_object_key
+    FROM user_profiles
+    WHERE user_profiles.subject = $1
+    FOR UPDATE
+),
+updated AS (
+    UPDATE user_profiles
+    SET
+        avatar_object_key = $2,
+        avatar_content_type = $3,
+        updated_at = CURRENT_TIMESTAMP
+    FROM previous
+    WHERE user_profiles.subject = $1
+    RETURNING
+        user_profiles.subject,
+        user_profiles.display_name,
+        user_profiles.auto_expand_csharp,
+        user_profiles.avatar_object_key,
+        user_profiles.avatar_content_type,
+        user_profiles.created_at,
+        user_profiles.updated_at
+)
+SELECT
+    updated.subject,
+    updated.display_name,
+    updated.auto_expand_csharp,
+    updated.avatar_object_key,
+    updated.avatar_content_type,
+    updated.created_at,
+    updated.updated_at,
+    previous.avatar_object_key AS previous_avatar_object_key
+FROM updated
+CROSS JOIN previous
 `
 
-type SetProfileAvatarParams struct {
+type SwapProfileAvatarParams struct {
 	Subject           string      `json:"subject"`
 	AvatarObjectKey   pgtype.Text `json:"avatar_object_key"`
 	AvatarContentType pgtype.Text `json:"avatar_content_type"`
 }
 
-func (q *Queries) SetProfileAvatar(ctx context.Context, arg SetProfileAvatarParams) (UserProfile, error) {
-	row := q.db.QueryRow(ctx, setProfileAvatar, arg.Subject, arg.AvatarObjectKey, arg.AvatarContentType)
-	var i UserProfile
+type SwapProfileAvatarRow struct {
+	Subject                 string             `json:"subject"`
+	DisplayName             string             `json:"display_name"`
+	AutoExpandCsharp        bool               `json:"auto_expand_csharp"`
+	AvatarObjectKey         pgtype.Text        `json:"avatar_object_key"`
+	AvatarContentType       pgtype.Text        `json:"avatar_content_type"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+	PreviousAvatarObjectKey pgtype.Text        `json:"previous_avatar_object_key"`
+}
+
+func (q *Queries) SwapProfileAvatar(ctx context.Context, arg SwapProfileAvatarParams) (SwapProfileAvatarRow, error) {
+	row := q.db.QueryRow(ctx, swapProfileAvatar, arg.Subject, arg.AvatarObjectKey, arg.AvatarContentType)
+	var i SwapProfileAvatarRow
 	err := row.Scan(
 		&i.Subject,
 		&i.DisplayName,
@@ -140,6 +184,7 @@ func (q *Queries) SetProfileAvatar(ctx context.Context, arg SetProfileAvatarPara
 		&i.AvatarContentType,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PreviousAvatarObjectKey,
 	)
 	return i, err
 }

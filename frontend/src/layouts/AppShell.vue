@@ -4,10 +4,13 @@ import { RouterLink, RouterView, useRoute } from 'vue-router'
 
 import gopherHeader from '@/assets/brand/gopher-header.png'
 import { useAuth } from '@/app/auth'
+import { useProfile } from '@/features/profile/api'
 import GoWordmark from '@/shared/ui/GoWordmark.vue'
 
 const route = useRoute()
 const auth = useAuth()
+const profile = useProfile()
+const displayName = computed(() => profile.data.value?.displayName || auth.state.displayName)
 
 const allPrimaryLinks = [
   { to: '/', label: 'Главная', glyph: '⌂' },
@@ -46,7 +49,7 @@ const currentSection = computed(
 
       <div class="system-readout" aria-label="Состояние сессии">
         <span class="status-light" aria-hidden="true"></span>
-        <span>{{ auth.state.displayName }}</span>
+        <span>{{ displayName }}</span>
         <span class="readout-divider" aria-hidden="true"></span>
         <span>{{ auth.hasRole('admin') ? 'ADMIN' : 'STUDENT' }}</span>
         <button type="button" @click="auth.logout">ВЫЙТИ</button>

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -63,10 +64,10 @@ func NewHandler(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", health("live"))
 	mux.HandleFunc("GET /health/ready", ready(dependencies.Readiness))
-	mux.Handle("/api/", authenticate(dependencies.Verifier, api))
+	mux.Handle("/api/", authenticate(dependencies.Verifier, captureRoute(api)))
 	mux.HandleFunc("/", notFound)
 
-	return recoverer(logger, accessLog(logger, requestID(mux)))
+	return requestBoundary(logger, mux)
 }
 
 func health(kind string) http.HandlerFunc {
@@ -77,7 +78,14 @@ func health(kind string) http.HandlerFunc {
 
 func ready(check func(context.Context) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
-		if check == nil || check(request.Context()) != nil {
+		if check == nil {
+			err := errors.New("readiness check is not configured")
+			recordRequestFailure(request.Context(), err)
+			writeProblem(w, http.StatusServiceUnavailable, "Service Unavailable", "Dependencies are not ready.")
+			return
+		}
+		if err := check(request.Context()); err != nil {
+			recordRequestFailure(request.Context(), err)
 			writeProblem(w, http.StatusServiceUnavailable, "Service Unavailable", "Dependencies are not ready.")
 			return
 		}
@@ -151,7 +159,73 @@ func unauthorized(w http.ResponseWriter) {
 	writeProblem(w, http.StatusUnauthorized, "Unauthorized", "A valid access token is required.")
 }
 
-func requestID(next http.Handler) http.Handler {
+type requestMetadataKey struct{}
+
+type requestMetadata struct {
+	id    string
+	route string
+	cause error
+	stack string
+}
+
+// RequestID returns the correlation identifier assigned at the HTTP boundary.
+func RequestID(ctx context.Context) string {
+	metadata, _ := ctx.Value(requestMetadataKey{}).(*requestMetadata)
+	if metadata == nil {
+		return ""
+	}
+	return metadata.id
+}
+
+func recordRequestFailure(ctx context.Context, err error) {
+	metadata, _ := ctx.Value(requestMetadataKey{}).(*requestMetadata)
+	if metadata != nil && metadata.cause == nil {
+		metadata.cause = err
+	}
+}
+
+func captureRoute(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		defer func() {
+			metadata, _ := request.Context().Value(requestMetadataKey{}).(*requestMetadata)
+			if metadata != nil && request.Pattern != "" {
+				metadata.route = request.Pattern
+			}
+		}()
+		next.ServeHTTP(w, request)
+	})
+}
+
+type responseCapture struct {
+	http.ResponseWriter
+	status      int
+	bytes       int
+	wroteHeader bool
+}
+
+func (capture *responseCapture) WriteHeader(status int) {
+	if capture.wroteHeader {
+		return
+	}
+	capture.status = status
+	capture.wroteHeader = true
+	capture.ResponseWriter.WriteHeader(status)
+}
+
+func (capture *responseCapture) Write(data []byte) (int, error) {
+	if !capture.wroteHeader {
+		capture.WriteHeader(http.StatusOK)
+	}
+	written, err := capture.ResponseWriter.Write(data)
+	capture.bytes += written
+	return written, err
+}
+
+func (capture *responseCapture) Unwrap() http.ResponseWriter {
+	return capture.ResponseWriter
+}
+
+func requestBoundary(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		id := request.Header.Get(requestIDHeader)
 		if id == "" {
@@ -162,47 +236,61 @@ func requestID(next http.Handler) http.Handler {
 				id = "unavailable"
 			}
 		}
-		w.Header().Set(requestIDHeader, id)
-		next.ServeHTTP(w, request)
-	})
-}
-
-func accessLog(logger *slog.Logger, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		metadata := &requestMetadata{id: id}
+		request = request.WithContext(context.WithValue(request.Context(), requestMetadataKey{}, metadata))
+		capture := &responseCapture{ResponseWriter: w, status: http.StatusOK}
+		capture.Header().Set(requestIDHeader, id)
 		started := time.Now()
-		next.ServeHTTP(w, request)
-		logger.InfoContext(request.Context(), "http request",
-			"method", request.Method,
-			"path", request.URL.Path,
-			"duration_ms", time.Since(started).Milliseconds(),
-			"request_id", w.Header().Get(requestIDHeader),
-		)
-	})
-}
 
-func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				logger.ErrorContext(request.Context(), "panic recovered",
-					"panic", recovered,
-					"stack", string(debug.Stack()),
-					"request_id", w.Header().Get(requestIDHeader),
-				)
-				writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "")
+				metadata.cause = fmt.Errorf("panic: %v", recovered)
+				metadata.stack = string(debug.Stack())
+				if !capture.wroteHeader {
+					writeProblem(capture, http.StatusInternalServerError, "Internal Server Error", "")
+				}
 			}
+
+			if capture.status >= http.StatusInternalServerError && metadata.cause == nil {
+				metadata.cause = errors.New("server response has no recorded cause")
+			}
+			route := metadata.route
+			if route == "" {
+				route = request.Pattern
+			}
+			if route == "" {
+				route = "unmatched"
+			}
+			attributes := []slog.Attr{
+				slog.String("request_id", metadata.id),
+				slog.String("method", request.Method),
+				slog.String("route", route),
+				slog.Int("status", capture.status),
+				slog.Int("response_bytes", capture.bytes),
+				slog.Int64("duration_ms", time.Since(started).Milliseconds()),
+			}
+			level := slog.LevelInfo
+			if metadata.cause != nil {
+				level = slog.LevelError
+				attributes = append(attributes, slog.Any("cause", metadata.cause))
+				if metadata.stack != "" {
+					attributes = append(attributes, slog.String("stack", metadata.stack))
+				}
+			}
+			logger.LogAttrs(request.Context(), level, "http request", attributes...)
 		}()
-		next.ServeHTTP(w, request)
+		next.ServeHTTP(capture, request)
 	})
 }
 
-func mapError(w http.ResponseWriter, err error) {
+func mapError(w http.ResponseWriter, request *http.Request, err error) {
 	switch {
 	case errors.Is(err, profile.ErrInvalidDisplayName), errors.Is(err, profile.ErrInvalidAvatar):
 		writeProblem(w, http.StatusBadRequest, "Invalid Request", err.Error())
 	case errors.Is(err, profile.ErrAvatarNotFound), errors.Is(err, profile.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "Not Found", err.Error())
 	default:
+		recordRequestFailure(request.Context(), err)
 		writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "")
 	}
 }

@@ -144,12 +144,14 @@ Feature packages взаимодействуют прямыми вызовами 
 ### Persistence
 
 - Одна PostgreSQL database для бизнес-приложения.
-- Local/initial Compose использует один PostgreSQL server, но отдельные databases и login roles: `platform` для business data и `keycloak` для identity data. Бизнес-код не подключается к Keycloak database и не читает её таблицы.
+- Local/initial Compose использует один PostgreSQL server, но отдельные databases и роли: `platform_bootstrap` только для cluster bootstrap, `platform_migrator` как владелец business schema, ограниченный `platform_app` для API runtime и `keycloak` для identity data. Runtime-роль имеет только schema usage и DML на application tables, не имеет schema DDL, `SUPERUSER`/`CREATEDB`/`CREATEROLE` и права подключения к Keycloak database. Keycloak не подключается к business database.
+- One-shot `platform-postgres-bootstrap` идемпотентно создаёт/обновляет roles и databases до migrator и Keycloak. На существующем local volume прежний PostgreSQL bootstrap superuser `platform` не может быть демотирован средствами PostgreSQL, поэтому upgrade переводит его в `NOLOGIN` с удалённым password; новый volume эту legacy role не создаёт.
 - `pgxpool` управляет пулом соединений; доступ к данным идёт через явный SQL и generated `sqlc` types.
 - ORM и универсальный repository layer не используются. Сложный dashboard/search остаётся обычным измеряемым SQL query.
 - SQL migrations хранятся в `backend/db/migrations` и применяются командой `cmd/migrate` как одноразовым init-container до старта API.
 - Решение о transaction boundary принадлежит use case, а begin/commit/rollback реализует PostgreSQL adapter через узкий consumer-owned contract. Внутри adapter используется `sqlc.WithTx` или эквивалентный explicit wrapper; бизнес-код не импортирует `pgx`/`sqlcgen` и не прячет случайные транзакции в repository magic.
 - Каждая migration проверяется на пустой базе и на обновлении предыдущей schema version. Down migration пишется только там, где rollback безопасен и честен; destructive rollback не имитируется.
+- Profile provisioning выполняет `INSERT ... ON CONFLICT DO NOTHING` только после подтверждённого not found; обычный `GET` не выполняет write и не создаёт лишнюю row version.
 
 ### Основные сущности
 
@@ -190,6 +192,8 @@ ProjectAnnotation
 - Для mutating requests используется optimistic concurrency там, где администратор редактирует версии контента.
 - Request cancellation и deadlines передаются до PostgreSQL, object storage, Keycloak и Judge0.
 - API server имеет явные read-header/read/write/idle timeouts и graceful shutdown.
+- Signal lifecycle отделён от request base context: `SIGTERM` сначала запускает bounded `Shutdown`, а активные request contexts отменяются только после graceful drain или истечения shutdown deadline.
+- Один HTTP boundary владеет request ID, status/response-byte capture, panic recovery и access log. Expected 4xx не получают error-level noise; каждый 5xx логируется ровно один раз с request ID, route, status и wrapped cause.
 
 ## 5. Frontend
 
@@ -264,6 +268,8 @@ frontend/src/
 - На viewport от 960px shell занимает ширину окна минус 64px и оставляет 32px outer gutter с каждой стороны. Рабочие колонки растут, служебные rails ограничиваются через `clamp`, а body copy сохраняет заданный max-width.
 - Более узкий viewport сохраняет минимальную shell width 880px и получает горизонтальный scroll без reflow, navigation disclosure или stacked rail.
 - Monaco получает отдельную согласованную chrome/inset оболочку; цвета syntax theme могут отличаться ради контраста, но outer controls и states используют project tokens.
+- Monaco остаётся route-lazy и собирается в отдельный стабильный vendor chunk; это изолирует большой редко меняющийся payload от application chunks, но не отменяет необходимости lazy loading.
+- Global CSS entrypoint только задаёт порядок imports; tokens, base, shell, reusable primitives и page-level styles живут в отдельных файлах без параллельной theme system.
 - Nintendo/Mario/ESRB assets и wordmarks не копируются в продукт. Они являются референсными примерами ролей и заменяются собственными assets.
 - UI implementation проверяется visual regression screenshots для поддерживаемого desktop target.
 
@@ -383,6 +389,8 @@ Metadata и permissions хранятся в PostgreSQL. Локально исп�
 
 На Stage 1 adapter обслуживает private avatars: API принимает только фактически распознанные PNG/JPEG/WebP до 2 MiB, сохраняет opaque object key, а browser получает файл только через authenticated API proxy. Bucket не публикуется и не является authorization boundary.
 
+Avatar metadata меняется одной PostgreSQL swap/clear operation, которая блокирует строку профиля и возвращает предыдущий object key. Новый object удаляется при неуспешном metadata swap; после commit предыдущий object удаляется идемпотентно под отдельным bounded context. Post-commit cleanup failure наблюдаем через structured warning и не превращает уже сохранённое состояние в ложный HTTP 500. Durable Outbox для этого Stage 1 lifecycle не вводится.
+
 ## 10. Comments
 
 - Комментарий привязан ровно к одному target: lesson, task или project.
@@ -409,8 +417,8 @@ Metadata и permissions хранятся в PostgreSQL. Локально исп�
 Foundation и Identity/shell завершены; полная межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит dependency-aware graph:
 
 ```text
-platform-postgres → platform-migrator
-platform-postgres → platform-keycloak → platform-keycloak-bootstrap (local only)
+platform-postgres → platform-postgres-bootstrap → platform-migrator
+platform-postgres-bootstrap → platform-keycloak → platform-keycloak-bootstrap (local only)
 platform-minio → platform-minio-bootstrap
 completed one-shots → platform-api → platform-frontend
 ```
@@ -420,6 +428,7 @@ completed one-shots → platform-api → platform-frontend
 ```text
 platform-frontend
 platform-api
+platform-postgres-bootstrap
 platform-migrator
 platform-postgres
 platform-keycloak
@@ -444,12 +453,12 @@ Judge0 topology появится только на Stage 3. Product endpoints т
 | MinIO Console |   internal only |
 | Judge0        |   internal only |
 
-После создания конфигурации эта таблица, Compose, API config и Vite config должны оставаться синхронизированы.
+После создания конфигурации эта таблица, Compose, API config, Keycloak issuer/realm redirect URI и Vite config должны оставаться синхронизированы. Эти local host ports фиксированы; env overrides не являются поддерживаемым контрактом.
 
 ### Compose
 
 - `docker-compose.yml` описывает полный Foundation/Identity graph с healthchecks и `service_completed_successfully` для one-shot migration/bootstrap jobs.
-- PostgreSQL хранит business и Keycloak в отдельных databases/roles; MinIO bucket private и создаётся one-shot job.
+- PostgreSQL хранит business и Keycloak в отдельных databases/roles; bootstrap, migration owner и API runtime разделены, а runtime не может подключиться к identity database. MinIO bucket private и создаётся one-shot job.
 - API стартует только после migrator, local identity bootstrap и bucket bootstrap; readiness повторно проверяет PostgreSQL и object storage.
 - `docker-compose.production.yml` требует явные secrets/public issuer, отключает demo-user bootstrap, использует optimized Keycloak, снимает host port API и добавляет hardening/resource limits.
 - Realm export намеренно содержит только local redirect URIs. Production provisioning до deploy обязан установить точные HTTPS redirect URI/web origin выбранного frontend domain; wildcard для неизвестного будущего домена в Git не добавляется.

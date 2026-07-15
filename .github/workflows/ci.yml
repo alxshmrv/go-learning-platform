@@ -61,7 +61,9 @@ jobs:
       - run: docker compose config --quiet
       - run: docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
         env:
-          POSTGRES_PASSWORD: production-ci-postgres
+          POSTGRES_BOOTSTRAP_PASSWORD: production-ci-postgres-bootstrap
+          POSTGRES_MIGRATOR_PASSWORD: production-ci-postgres-migrator
+          POSTGRES_APP_PASSWORD: production-ci-postgres-app
           KEYCLOAK_DB_PASSWORD: production-ci-keycloak-db
           KEYCLOAK_PUBLIC_URL: https://auth.example.test
           KEYCLOAK_ADMIN_USERNAME: bootstrap-admin

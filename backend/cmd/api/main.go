@@ -50,16 +50,16 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("create database pool: %w", err)
 	}
 	defer pool.Close()
-	if err := withTimeout(rootCtx, pool.Ping); err != nil {
-		return fmt.Errorf("connect database: %w", err)
-	}
 
 	objects, err := blobstore.NewS3(rootCtx, cfg.ObjectStore)
 	if err != nil {
 		return err
 	}
-	if err := withTimeout(rootCtx, objects.Ping); err != nil {
-		return fmt.Errorf("connect object storage: %w", err)
+	if err := checkDependencies(rootCtx,
+		dependencyCheck{name: "postgres", check: pool.Ping},
+		dependencyCheck{name: "object_storage", check: objects.Ping},
+	); err != nil {
+		return fmt.Errorf("connect dependencies: %w", err)
 	}
 
 	verifier, err := identity.NewOIDCVerifier(rootCtx, cfg.OIDC.IssuerURL, cfg.OIDC.Audience)
@@ -68,13 +68,20 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 	}
 
 	repository := postgres.NewProfileRepository(dbsql.New(pool))
-	profiles := profile.NewService(repository, objects)
+	profiles := profile.NewService(repository, objects, func(ctx context.Context, err error) {
+		logger.WarnContext(ctx, "avatar cleanup failed",
+			"request_id", httpapi.RequestID(ctx),
+			"cause", err,
+		)
+	})
 	readiness := func(ctx context.Context) error {
-		return errors.Join(
-			withTimeout(ctx, pool.Ping),
-			withTimeout(ctx, objects.Ping),
+		return checkDependencies(ctx,
+			dependencyCheck{name: "postgres", check: pool.Ping},
+			dependencyCheck{name: "object_storage", check: objects.Ping},
 		)
 	}
+	requestBaseCtx, cancelRequests := context.WithCancel(context.Background())
+	defer cancelRequests()
 
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -86,7 +93,7 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
-		BaseContext:       func(net.Listener) context.Context { return rootCtx },
+		BaseContext:       func(net.Listener) context.Context { return requestBaseCtx },
 	}
 
 	errCh := make(chan error, 1)
@@ -100,6 +107,7 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 
 	select {
 	case serveErr := <-errCh:
+		cancelRequests()
 		return serveErr
 	case <-rootCtx.Done():
 	}
@@ -107,15 +115,53 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutting down http server: %w", err)
+		cancelRequests()
+		closeErr := server.Close()
+		return errors.Join(
+			fmt.Errorf("shutting down http server: %w", err),
+			closeErr,
+		)
+	}
+	cancelRequests()
+	if serveErr, ok := <-errCh; ok && serveErr != nil {
+		return serveErr
 	}
 
 	logger.Info("api stopped gracefully")
 	return nil
 }
 
-func withTimeout(parent context.Context, check func(context.Context) error) error {
+type dependencyCheck struct {
+	name  string
+	check func(context.Context) error
+}
+
+func checkDependencies(parent context.Context, checks ...dependencyCheck) error {
 	ctx, cancel := context.WithTimeout(parent, dependencyTimeout)
 	defer cancel()
-	return check(ctx)
+
+	results := make(chan error, len(checks))
+	for _, dependency := range checks {
+		dependency := dependency
+		go func() {
+			if err := dependency.check(ctx); err != nil {
+				results <- fmt.Errorf("%s: %w", dependency.name, err)
+				return
+			}
+			results <- nil
+		}()
+	}
+
+	errs := make([]error, 0, len(checks))
+	for range checks {
+		select {
+		case err := <-results:
+			if err != nil {
+				errs = append(errs, err)
+			}
+		case <-ctx.Done():
+			return errors.Join(append(errs, ctx.Err())...)
+		}
+	}
+	return errors.Join(errs...)
 }

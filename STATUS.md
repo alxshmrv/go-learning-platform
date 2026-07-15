@@ -29,12 +29,14 @@
 - `keycloak-js` использует Authorization Code Flow + PKCE S256, обновляет access token и выполняет logout через IdP.
 - Router создаётся после обработки OIDC callback, поэтому authorization code не остаётся в URL.
 - Student не видит admin navigation и перенаправляется с `/admin`; admin route дополнительно подтверждает роль через API.
-- Реальный профиль читает и сохраняет display name и C# preference, загружает/показывает/удаляет private avatar.
+- Реальный профиль читает и сохраняет display name и C# preference, загружает/показывает/удаляет private avatar. Несохранённый form draft не перезаписывается Query refetch или avatar mutation, а shell берёт display name из UserProfile с token claim только как начальным fallback.
 - Routes: dashboard, course, lesson/practice prototype, projects, profile, admin и not-found.
 - Единый PC Web shell по `DESIGN.md`: ширина viewport минус 64px, минимальная shell width 880px, mobile layout отсутствует.
 - Языковой brand layer использует официальный Aqua Go wordmark с отдельным `BACKEND` descriptor; старый самодельный `G>` mark удалён.
-- Восемь page-specific gopher poses встроены в masthead, dashboard, course, practice, projects, profile, admin и 404; изображения декоративны, а footer содержит Renee French / CC BY 4.0 attribution и explicit unofficial-project notice.
-- Lazy Monaco Go editor остаётся безопасной UI-поверхностью: Run не исполняет код, Format disabled.
+- Восемь оптимизированных page-specific gopher poses встроены в masthead, dashboard, course, practice, projects, profile, admin и 404; изображения занимают около 554 KB вместо 2.16 MB, остаются декоративными, а footer содержит Renee French / CC BY 4.0 attribution и explicit unofficial-project notice.
+- CSS разделён на tokens, base, shell, primitives и page-level modules без изменения визуальной системы.
+- Lazy Monaco Go editor остаётся безопасной UI-поверхностью: Run не исполняет код, Format disabled; библиотека вынесена в отдельный стабильный `monaco-editor` vendor chunk.
+- Admin status surface показывает только реально проверяемые session policy и aggregate API dependencies; Judge0 честно обозначен как not connected.
 - Vitest и 6 Playwright scenarios проверяют PKCE login, роли, профиль/avatar, wide layout, navigation и visual baselines.
 
 ### Backend и data
@@ -42,21 +44,22 @@
 - Go module `platform/backend`: `go 1.26.0`, toolchain `go1.26.5`, `net/http` и `log/slog`.
 - `cmd/api` вручную собирает config, `pgxpool`, OIDC verifier, S3 adapter, feature service и HTTP boundary.
 - `cmd/migrate` применяет embedded SQL migrations через goose; `sqlc` генерирует `internal/dbsql` из reviewable SQL.
-- PostgreSQL хранит `user_profiles`, привязанные к immutable Keycloak `sub`; Keycloak использует отдельную database на том же PostgreSQL service.
+- PostgreSQL хранит `user_profiles`, привязанные к immutable Keycloak `sub`; Keycloak использует отдельную database на том же PostgreSQL service. Bootstrap, migrations, API runtime и Keycloak используют разные роли; `platform_app` не является superuser, не имеет schema DDL и не может подключиться к identity database.
 - `GET/PUT /api/v1/profile`, `GET/PUT/DELETE /api/v1/profile/avatar` и `GET /api/v1/admin/session` защищены bearer JWT.
 - OIDC boundary фиксирует issuer, audience и RS256; API независимо проверяет realm roles `student`/`admin`.
-- Avatar ограничен 2 MiB, допускает PNG/JPEG/WebP, проверяет фактический media type и хранится в private S3-compatible bucket.
-- Public `GET /health/live`; readiness проверяет PostgreSQL и object storage.
-- Problem Details, body limits, strict JSON, request ID, access log, panic recovery, timeouts и graceful shutdown.
+- Avatar ограничен 2 MiB, допускает PNG/JPEG/WebP, проверяет фактический media type и хранится в private S3-compatible bucket. Metadata меняется атомарным swap/clear в PostgreSQL, а идемпотентный post-commit object cleanup ограничен отдельным deadline и логирует неуспех без ложного rollback уже сохранённого профиля.
+- `GET /api/v1/profile` после provisioning остаётся чистым чтением и не создаёт новую PostgreSQL row version.
+- Public `GET /health/live`; readiness проверяет PostgreSQL и object storage параллельно под единым deadline.
+- Problem Details, body limits, strict JSON, request ID, panic recovery, timeouts и graceful shutdown. Единый HTTP boundary пишет один structured record со status/response bytes; 5xx дополнительно содержит route, request ID и исходную cause.
 
 ### Containers и DX
 
-- Base Compose graph: `platform-postgres` → migrator/Keycloak, `platform-minio` → bucket bootstrap, Keycloak → local-user bootstrap, затем API → frontend.
+- Base Compose graph: `platform-postgres` → role/database bootstrap → migrator/Keycloak, `platform-minio` → bucket bootstrap, Keycloak → local-user bootstrap, затем API → frontend.
 - Realm, clients, roles и audience mapper хранятся в Git без credentials; local student/admin создаются идемпотентным env-driven bootstrap.
 - PostgreSQL 18.4, Keycloak 26.7.0 и MinIO/mc images закреплены tag + multi-arch digest.
 - Production override требует явные secrets/public issuer, отключает local demo-user bootstrap, запускает optimized Keycloak и не публикует API host port.
 - Root Makefile содержит реальные targets для build/test/lint, integration/E2E, sqlc generation и migrations.
-- Integration tests через Testcontainers проверяют migration up/down на PostgreSQL и S3 put/get/delete на MinIO.
+- Integration tests через Testcontainers проверяют migration up/down, отсутствие row-version churn при profile read и avatar swap/clear на PostgreSQL, а также S3 put/get/delete на MinIO.
 
 ## Честные ограничения
 
@@ -66,7 +69,6 @@
 - Production deploy, TLS, backup/restore и внешний uptime probe не выполнялись.
 - Realm export разрешает только local SPA origins; перед production deploy нужно явно provision exact HTTPS redirect URI/web origin выбранного домена.
 - Pinned MinIO community image годится для local prototype; выбор поддерживаемого S3-compatible production provider остаётся обязательным production-решением.
-- Репозиторий инициализирован, но первый commit ещё не создан.
 
 ## Фактические host ports
 
@@ -77,6 +79,8 @@
 | Keycloak / realm issuer | `http://keycloak.localhost:18081/realms/platform` |
 | PostgreSQL | internal only: `platform-postgres:5432` |
 | MinIO API | internal only: `platform-minio:9000` |
+
+Эти host ports являются фиксированным local contract. Неподдерживаемые `FRONTEND_PORT`/`KEYCLOAK_PORT` overrides удалены, чтобы issuer и Keycloak realm redirect URI не расходились с реально слушающими портами.
 
 ## Проверенный baseline
 

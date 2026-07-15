@@ -1,0 +1,43 @@
+html {
+  min-width: 960px;
+  min-height: 100%;
+  overflow-x: auto;
+  background: var(--carbon);
+}
+
+body {
+  min-width: 960px;
+  min-height: 100vh;
+  margin: 0;
+  color: var(--carbon);
+  font-size: 12px;
+  line-height: 1.4;
+  background:
+    radial-gradient(circle at 1px 1px, rgb(255 255 255 / 7%) 1px, transparent 1.5px) 0 0 / 6px 6px,
+    linear-gradient(180deg, #161922 0, var(--carbon) 150px, #343a54 100%);
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+

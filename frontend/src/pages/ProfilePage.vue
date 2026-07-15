@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import gopherProfile from '@/assets/brand/gopher-profile.png'
 import { useAuth } from '@/app/auth'
 import {
+  type UserProfile,
   useDeleteAvatar,
   useProfile,
   useUpdateProfile,
@@ -21,10 +22,20 @@ const updateProfile = useUpdateProfile()
 const uploadAvatar = useUploadAvatar()
 const deleteAvatar = useDeleteAvatar()
 const form = reactive({ displayName: '', autoExpandCSharp: false })
+const serverSnapshot = ref<UserProfile>()
+const formTouchedBeforeLoad = ref(false)
+const syncingForm = ref(false)
 const avatarURL = ref('')
 const feedback = ref('')
 
 const initials = computed(() => (form.displayName.trim().charAt(0) || 'G').toUpperCase())
+const isDirty = computed(
+  () =>
+    (serverSnapshot.value === undefined && formTouchedBeforeLoad.value) ||
+    (serverSnapshot.value !== undefined &&
+      (form.displayName !== serverSnapshot.value.displayName ||
+        form.autoExpandCSharp !== serverSnapshot.value.autoExpandCSharp)),
+)
 const busy = computed(
   () => updateProfile.isPending.value || uploadAvatar.isPending.value || deleteAvatar.isPending.value,
 )
@@ -45,12 +56,43 @@ async function loadAvatar() {
 }
 
 watch(
+  form,
+  () => {
+    if (!syncingForm.value && serverSnapshot.value === undefined) formTouchedBeforeLoad.value = true
+  },
+  { deep: true, flush: 'sync' },
+)
+
+watch(
   () => profile.data.value,
   (value) => {
     if (!value) return
-    form.displayName = value.displayName
-    form.autoExpandCSharp = value.autoExpandCSharp
-    void loadAvatar()
+    const preserveDraft = isDirty.value
+    serverSnapshot.value = value
+    if (!preserveDraft) {
+      syncingForm.value = true
+      try {
+        form.displayName = value.displayName
+        form.autoExpandCSharp = value.autoExpandCSharp
+        formTouchedBeforeLoad.value = false
+      } finally {
+        syncingForm.value = false
+      }
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => profile.data.value?.hasAvatar,
+  (hasAvatar, previous) => {
+    if (!hasAvatar) {
+      releaseAvatarURL()
+      return
+    }
+    // The upload action reloads the blob itself so replacing an existing
+    // avatar (true -> true) also works. This watcher only owns initial load.
+    if (previous !== false) void loadAvatar()
   },
   { immediate: true },
 )

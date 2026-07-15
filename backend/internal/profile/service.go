@@ -11,12 +11,16 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"platform/backend/internal/auth"
 )
 
-const MaxAvatarBytes int64 = 2 << 20
+const (
+	MaxAvatarBytes       int64 = 2 << 20
+	avatarCleanupTimeout       = 3 * time.Second
+)
 
 var (
 	ErrNotFound           = errors.New("profile not found")
@@ -34,10 +38,11 @@ type Profile struct {
 }
 
 type Repository interface {
+	Get(context.Context, string) (Profile, error)
 	Ensure(context.Context, string, string) (Profile, error)
 	Update(context.Context, string, string, bool) (Profile, error)
-	SetAvatar(context.Context, string, string, string) (Profile, error)
-	ClearAvatar(context.Context, string) (Profile, error)
+	SwapAvatar(context.Context, string, string, string) (Profile, string, error)
+	ClearAvatar(context.Context, string) (Profile, string, error)
 }
 
 type ObjectStore interface {
@@ -47,15 +52,23 @@ type ObjectStore interface {
 }
 
 type Service struct {
-	repository Repository
-	objects    ObjectStore
+	repository    Repository
+	objects       ObjectStore
+	reportCleanup func(context.Context, error)
 }
 
-func NewService(repository Repository, objects ObjectStore) *Service {
-	return &Service{repository: repository, objects: objects}
+func NewService(repository Repository, objects ObjectStore, reportCleanup func(context.Context, error)) *Service {
+	return &Service{repository: repository, objects: objects, reportCleanup: reportCleanup}
 }
 
 func (service *Service) Get(ctx context.Context, identity auth.Identity) (Profile, error) {
+	current, err := service.repository.Get(ctx, identity.Subject)
+	if err == nil {
+		return current, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return Profile{}, err
+	}
 	return service.repository.Ensure(ctx, identity.Subject, initialDisplayName(identity))
 }
 
@@ -74,8 +87,7 @@ func (service *Service) PutAvatar(ctx context.Context, identity auth.Identity, c
 	if int64(len(data)) == 0 || int64(len(data)) > MaxAvatarBytes || !allowedContentType(contentType) {
 		return Profile{}, ErrInvalidAvatar
 	}
-	current, err := service.Get(ctx, identity)
-	if err != nil {
+	if _, err := service.Get(ctx, identity); err != nil {
 		return Profile{}, err
 	}
 
@@ -84,16 +96,17 @@ func (service *Service) PutAvatar(ctx context.Context, identity auth.Identity, c
 		return Profile{}, err
 	}
 	if err := service.objects.Put(ctx, key, contentType, bytes.NewReader(data), int64(len(data))); err != nil {
+		service.cleanup(ctx, key, "remove avatar after failed upload")
 		return Profile{}, fmt.Errorf("store avatar: %w", err)
 	}
 
-	updated, err := service.repository.SetAvatar(ctx, identity.Subject, key, contentType)
+	updated, previousKey, err := service.repository.SwapAvatar(ctx, identity.Subject, key, contentType)
 	if err != nil {
-		_ = service.objects.Delete(ctx, key)
+		service.cleanup(ctx, key, "remove avatar after failed reference swap")
 		return Profile{}, fmt.Errorf("save avatar reference: %w", err)
 	}
-	if current.AvatarObjectKey != "" && current.AvatarObjectKey != key {
-		_ = service.objects.Delete(ctx, current.AvatarObjectKey)
+	if previousKey != "" && previousKey != key {
+		service.cleanup(ctx, previousKey, "remove replaced avatar")
 	}
 	return updated, nil
 }
@@ -121,14 +134,24 @@ func (service *Service) DeleteAvatar(ctx context.Context, identity auth.Identity
 	if current.AvatarObjectKey == "" {
 		return current, nil
 	}
-	updated, err := service.repository.ClearAvatar(ctx, identity.Subject)
+	updated, previousKey, err := service.repository.ClearAvatar(ctx, identity.Subject)
 	if err != nil {
 		return Profile{}, err
 	}
-	if err := service.objects.Delete(ctx, current.AvatarObjectKey); err != nil {
-		return Profile{}, fmt.Errorf("delete avatar object: %w", err)
+	if previousKey != "" {
+		service.cleanup(ctx, previousKey, "remove cleared avatar")
 	}
 	return updated, nil
+}
+
+// cleanup is synchronous, bounded, and detached from client cancellation after a
+// database decision. Object deletion is idempotent, so retrying the same key is safe.
+func (service *Service) cleanup(ctx context.Context, key, operation string) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), avatarCleanupTimeout)
+	defer cancel()
+	if err := service.objects.Delete(cleanupCtx, key); err != nil && service.reportCleanup != nil {
+		service.reportCleanup(ctx, fmt.Errorf("%s: %w", operation, err))
+	}
 }
 
 func initialDisplayName(identity auth.Identity) string {

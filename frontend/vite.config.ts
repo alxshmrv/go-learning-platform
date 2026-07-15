@@ -17,6 +17,15 @@ export default defineConfig({
       '/api': 'http://localhost:5200',
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/monaco-editor/')) return 'monaco-editor'
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
