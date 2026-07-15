@@ -507,6 +507,8 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 
 ## 14. Testing и CI
 
+Подробная обязательная стратегия выбора тестов, изоляции, test doubles, coverage, security regressions и stage-specific verification находится в [`TESTABILITY.md`](./TESTABILITY.md). Этот раздел фиксирует архитектурный состав suites и фактические CI gates; новые детальные правила не должны расходиться с `TESTABILITY.md`.
+
 ### Backend
 
 - Table-driven unit tests стандартного `testing` — completion, versioning, `solutionViewed`, moderation и error semantics.
@@ -590,6 +592,7 @@ Trenero в `/Users/alxshmrv/Trenero/app` — read-only инженерный ре
 - `PRODUCT.md` — продуктовые инварианты.
 - `DESIGN.md` — точная визуальная система и component language.
 - `ARCHITECTURE.md` — технические решения.
+- `TESTABILITY.md` — подробная testability и verification strategy.
 - `MVP.md` — граница первой поставки.
 - `AGENTS.md` — короткие операционные правила для работы с репозиторием.
 

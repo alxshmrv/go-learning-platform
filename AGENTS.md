@@ -13,6 +13,7 @@
 - [`PRODUCT.md`](./PRODUCT.md) — пользователи, поведение, инварианты и явные non-goals.
 - [`DESIGN.md`](./DESIGN.md) — единственный source of truth по визуальной системе Nintendo.com 2001.
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — стек, модули, security boundaries, Docker, data и testing.
+- [`TESTABILITY.md`](./TESTABILITY.md) — обязательная стратегия тестируемости, уровни тестов, test doubles, fixtures, coverage, CI и risk-based verification.
 - [`MVP.md`](./MVP.md) — обязательный scope, этапы и acceptance scenarios первой версии.
 - [`STATUS.md`](./STATUS.md) — фактически реализованный срез, текущий этап, честные ограничения и следующая граница работы.
 
@@ -181,16 +182,9 @@ Host ports: frontend `3100`, API debug/health `127.0.0.1:5200`, Keycloak/issuer 
 
 ## Testing and verification
 
-Для каждой фичи выбирай проверки по риску:
+Любая работа с тестами, testability, regression coverage, fixtures, test doubles, coverage или CI test gates всегда выполняется с skill `$test-go-vue` из `/Users/alxshmrv/.codex/skills/test-go-vue/SKILL.md`. Перед такой работой полностью прочитай [`TESTABILITY.md`](./TESTABILITY.md) и относящиеся к фиче acceptance/security rules. Если skill недоступен, явно сообщи об этом и используй `TESTABILITY.md` как обязательный fallback.
 
-- Backend rules → table-driven tests стандартного `testing`.
-- HTTP contracts → `httptest` и functional tests.
-- PostgreSQL/storage/migrations → integration tests с Testcontainers for Go.
-- Parsers и security-sensitive inputs вроде ZIP/Markdown → fuzz tests там, где они дают реальную защиту.
-- Runner adapter/limits/hidden data → contract + security regression tests.
-- Vue components/composables → Vitest.
-- Critical user flow → Playwright.
-- UI change → desktop visual check against `DESIGN.md` и visual regression screenshot на поддерживаемом PC viewport.
+`TESTABILITY.md` — единственный подробный source of truth по выбору уровня теста, Go/Vue/Playwright patterns, изоляции, security matrix, coverage и stage-specific test obligations. Не дублируй новую тестовую политику только в коде, CI или разговоре.
 
 После появления scaffold любое изменение кода перед завершением должно пройти relevant build, lint/format, targeted tests и `git diff --check`. Infrastructure change дополнительно требует Compose health smoke.
 
