@@ -1,0 +1,59 @@
+# OS and editor metadata.
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Local environment and secrets. Keep checked-in examples available.
+.env
+.env.*
+!.env.example
+!**/.env.example
+.envrc
+.direnv/
+
+# Logs, process files, crash dumps and temporary files.
+*.log
+*.pid
+*.pid.lock
+*.tmp
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+core
+core.*
+*.dSYM/
+
+# Frontend dependencies, builds, tests and caches.
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+frontend/.vite/
+frontend/.cache/
+frontend/.npm/
+frontend/.eslintcache
+*.tsbuildinfo
+
+# Backend builds, tests, coverage, debugger and profiling output.
+backend/coverage.out
+backend/coverage/
+backend/bin/
+backend/tmp/
+backend/api
+backend/migrate
+backend/**/*.out
+backend/**/*.test
+backend/**/__debug_bin*
+backend/**/*.prof
+backend/**/*.pprof
+backend/**/*.trace
+backend/**/*.coverprofile
+
+# Read-only source material remains local and is never published with the platform.
+C#-ref/

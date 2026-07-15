@@ -1,0 +1,616 @@
+# Go Learning Platform — Architecture
+
+> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation и Stage 1 Identity/shell реализованы; фактический срез и оставшиеся расхождения отслеживаются в [`STATUS.md`](./STATUS.md). Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes определяются до первого production deploy.
+
+## 1. Архитектурные цели
+
+1. Быстро получить надёжную закрытую платформу для первых пользователей.
+2. Не связывать учебный контент с исходным кодом frontend/backend.
+3. Изолировать исполнение недоверенного Go-кода от бизнес-приложения.
+4. Сохранить возможность публичной регистрации и монетизации позднее.
+5. Повторить сильные инженерные практики Trenero без переноса его текущей сложности.
+
+## 2. Принятый стек
+
+| Область                  | Решение                                                             |
+| ------------------------ | ------------------------------------------------------------------- |
+| Backend                  | Go 1.26.x; patch toolchain фиксируется в `go.mod`                   |
+| HTTP и logging           | Стандартные `net/http` и `log/slog`                                 |
+| Архитектура backend      | Идиоматичный модульный монолит с feature packages                   |
+| API                      | REST JSON, версия `/api/v1`, RFC 9457 Problem Details               |
+| Persistence              | PostgreSQL, `pgx/v5`, `sqlc`                                        |
+| Миграции                 | Версионируемые SQL migrations через `goose`                         |
+| Frontend                 | Vue 3 + TypeScript + Vite                                           |
+| Серверный state frontend | TanStack Vue Query                                                  |
+| Локальный UI state       | Pinia только для действительно глобального клиентского состояния    |
+| UI                       | Tailwind CSS, собственные компоненты и доступные primitives         |
+| Code editor              | Monaco Editor                                                       |
+| Auth                     | Keycloak + `coreos/go-oidc/v3`, OIDC/JWT, Authorization Code + PKCE |
+| Object storage           | MinIO/S3 через AWS SDK for Go v2                                    |
+| Code execution           | Self-hosted Judge0 через внутренний `coderunner` adapter            |
+| Containers               | Docker Compose локально и на первой production-инсталляции          |
+| Backend tests            | `testing`, `httptest`, Testcontainers for Go, fuzzing               |
+| Frontend/E2E tests       | Vitest, Testing Library, Playwright                                 |
+
+### Почему основной backend — Go
+
+Платформа создаётся не только как учебный продукт, но и как реальный production-grade проект, на котором автор изучает Go. Поэтому Go — осознанное архитектурное ограничение, а не кандидат среди взаимозаменяемых backend-языков.
+
+Решение зафиксировано: основной API и migrator пишутся на Go. Смена backend-языка возможна только по прямому решению владельца продукта и с отдельным обновлением этого документа; обычный рефакторинг не может вернуть .NET runtime.
+
+При первом scaffold `go.mod` фиксирует language version `go 1.26.0` и актуальную patch toolchain `go1.26.5`. Patch version обновляется осознанно при security/bugfix releases вместе с CI и container image; target вида `1.26.x` в документах означает поддерживаемую release line, а не плавающий непроверенный build.
+
+Цена решения — на старте часть инфраструктуры придётся собрать заново вместо прямого переноса готовых .NET-компонентов Trenero. Это приемлемо: область MVP ограничена, приложение остаётся модульным монолитом, а PostgreSQL, Keycloak, MinIO и Judge0 имеют зрелые Go-интеграции. Критически важно не переводить существующую Clean Architecture на Go буквально: структура, интерфейсы, ошибки, конкурентность и работа с SQL должны следовать идиомам Go.
+
+### Почему Vue SPA, а не SSR
+
+Весь пользовательский контент закрыт авторизацией, публичного SEO-каталога нет. SPA на Vue/Vite проще, а SSR-фреймворк не приносит достаточной пользы для первой версии.
+
+## 3. Контекстная схема
+
+```mermaid
+flowchart LR
+    User[Browser] --> Frontend[Vue SPA]
+    Frontend -->|OIDC PKCE| Keycloak[Keycloak]
+    Frontend -->|JWT + REST| Api[Go API]
+    Api --> Postgres[(PostgreSQL)]
+    Api --> Storage[(MinIO / S3)]
+    Api --> Runner[Judge0]
+    Api --> GitHub[GitHub API]
+    Frontend --> Video[Allowed video providers]
+```
+
+### Trust boundaries
+
+- Browser считается недоверенным.
+- API проверяет JWT, роли, ownership и все входные данные.
+- Judge0 недоступен браузеру напрямую.
+- Недоверенный Go-код никогда не запускается в API-контейнере или на хосте приложения.
+- Hidden tests и эталонные решения никогда не отправляются в frontend до явного запроса на показ решения.
+- Object storage не является источником прав доступа; разрешение всегда выдаёт API.
+
+## 4. Backend
+
+### Стиль
+
+Backend — один Go module, один процесс API и отдельная короткоживущая команда миграций. Код группируется по возможностям продукта, а не по механическим слоям. `internal` запрещает внешнее использование implementation packages; `cmd` содержит только entrypoints и сборку зависимостей.
+
+Фактическая структура после Stage 1; пакеты более поздних features пока содержат только границы без продуктовой реализации:
+
+```text
+backend/
+├── go.mod
+├── go.sum
+├── sqlc.yaml
+├── cmd/
+│   ├── api/main.go              # composition root и HTTP process
+│   └── migrate/main.go          # единственная точка применения migrations
+├── internal/
+│   ├── auth/                    # JWT identity и authorization rules
+│   ├── profile/
+│   ├── learning/
+│   ├── practice/
+│   ├── progress/
+│   ├── community/
+│   ├── projectlib/
+│   ├── admin/
+│   ├── httpapi/                 # router, middleware, transport mapping
+│   ├── config/                  # typed process configuration
+│   ├── postgres/                # concrete pgx/sqlc feature adapters
+│   ├── dbsql/                   # generated sqlc code; руками не изменяется
+│   ├── blobstore/               # S3-compatible concrete adapter
+│   └── identity/                # Keycloak/OIDC adapter
+├── db/
+│   ├── queries/                 # reviewable sqlc input queries
+│   └── migrations/              # goose SQL migrations
+```
+
+`internal/coderunner` появится вместе с Judge0 на Stage 3; пустой package заранее не создаётся.
+
+Tests располагаются рядом с кодом как `_test.go`; общие integration fixtures допускаются в `internal/testsupport`, только если реально переиспользуются. Не создавать отдельное зеркальное дерево test projects.
+
+### Модули
+
+| Модуль       | Ответственность                                                    |
+| ------------ | ------------------------------------------------------------------ |
+| `auth`       | Request identity, проверка ролей и authorization decisions         |
+| `profile`    | Локальный профиль, аватар, настройка C#; связь с Keycloak `sub`    |
+| `learning`   | Курс, разделы, модули, уроки, блоки, версии, публикация            |
+| `practice`   | Задания, starter files, проверки, решения, submissions             |
+| `progress`   | Статусы, попытки, активное время, streak, достижения, dashboard    |
+| `community`  | Комментарии, ответы, модерация, write restrictions                 |
+| `projectlib` | GitHub/ZIP импорт, snapshots, file tree, annotations, filters      |
+| `admin`      | Административные use cases поверх публичных возможностей платформы |
+
+Feature packages взаимодействуют прямыми вызовами внутри процесса. Циклические imports запрещены; общую бизнес-модель не выносить заранее в `shared`. Если двум пакетам действительно нужен устойчивый контракт, его объявляет потребитель в наиболее узком месте. RabbitMQ, integration events и Outbox не добавляются без реальной потребности во внешней доставке.
+
+Основное направление зависимостей: `cmd/api → httpapi/adapters → feature packages`. Feature packages не импортируют `httpapi`, Judge0, Keycloak, S3 SDK или generated `sqlc` package. Concrete adapters импортируют нужный feature package, реализуют его узкий consumer-owned contract, а composition root связывает их без container framework.
+
+### Идиоматичные правила Go
+
+- Стандартная библиотека — первый выбор; router строится на современном `net/http` `ServeMux`.
+- Concrete types используются по умолчанию. Интерфейсы маленькие, объявляются потребителем и появляются только при реальной сменяемости или test seam.
+- Не вводятся `IRepository`, generic repository, base service, service locator, DI-container, глобальный mutable state и catch-all packages `utils`, `helpers`, `common`.
+- Dependencies передаются явно конструкторами; `cmd/api` вручную собирает object graph и lifecycle.
+- HTTP handlers выполняют decode, boundary validation, вызов feature API и response mapping. Транзакции и бизнес-инварианты принадлежат use case, а не transport layer.
+- `context.Context` — первый аргумент I/O функций; context не хранится в struct и не заменяется на `context.Background()` внутри request path.
+- Ошибки получают контекст через `fmt.Errorf("...: %w", err)`. Stable semantics выражаются sentinel или typed errors и проверяются через `errors.Is/As`; HTTP mapping выполняется один раз на transport boundary.
+- Expected request/data failures возвращаются как errors; `panic` не используется как обычный control flow. Startup завершается с ясной ошибкой, если обязательная config/dependency невалидна.
+- Goroutine запускается только с понятным владельцем, cancellation, bounded workload и обработкой ошибки. Background loops подключаются к lifecycle API и корректно завершаются при shutdown.
+- Конкурентность добавляется для измеримой задачи, а не ради использования goroutines. Shared state минимизируется; race detector обязателен.
+- Generated `sqlc` code не редактируется вручную и не протекает в HTTP DTO без осознанного mapping.
+- Экспортируется минимальная API surface; package names короткие, lowercase, без повторения имени родителя.
+
+### Persistence
+
+- Одна PostgreSQL database для бизнес-приложения.
+- Local/initial Compose использует один PostgreSQL server, но отдельные databases и login roles: `platform` для business data и `keycloak` для identity data. Бизнес-код не подключается к Keycloak database и не читает её таблицы.
+- `pgxpool` управляет пулом соединений; доступ к данным идёт через явный SQL и generated `sqlc` types.
+- ORM и универсальный repository layer не используются. Сложный dashboard/search остаётся обычным измеряемым SQL query.
+- SQL migrations хранятся в `backend/db/migrations` и применяются командой `cmd/migrate` как одноразовым init-container до старта API.
+- Решение о transaction boundary принадлежит use case, а begin/commit/rollback реализует PostgreSQL adapter через узкий consumer-owned contract. Внутри adapter используется `sqlc.WithTx` или эквивалентный explicit wrapper; бизнес-код не импортирует `pgx`/`sqlcgen` и не прячет случайные транзакции в repository magic.
+- Каждая migration проверяется на пустой базе и на обновлении предыдущей schema version. Down migration пишется только там, где rollback безопасен и честен; destructive rollback не имитируется.
+
+### Основные сущности
+
+```text
+UserProfile
+Course
+Section
+Module
+Lesson
+LessonVersion
+LessonBlock
+PracticeTask
+PracticeTaskVersion
+TaskFileTemplate
+TaskSubmissionState
+LessonProgress
+LearningActivity
+Achievement
+Comment
+Project
+ProjectSnapshot
+ProjectFileManifest
+ProjectAnnotation
+```
+
+Контент и задания версионируются. Progress ссылается на опубликованную версию, но новая публикация не сбрасывает завершённость старой.
+
+### API conventions
+
+- Base path: `/api/v1`.
+- Ошибки: RFC 9457 Problem Details.
+- JSON decoder ограничивает body size, отклоняет неизвестные поля для командных DTO и проверяет trailing data.
+- Валидация выполняется на HTTP boundary и повторяется бизнес-инвариантами там, где это необходимо.
+- Все user-facing endpoints требуют JWT, кроме health endpoints и OIDC redirect flow.
+- Admin endpoints требуют роль `admin` и отдельные policy checks.
+- Pagination обязательна для комментариев, пользователей, submissions и библиотеки проектов.
+- Все даты хранятся в UTC; UI отображает локальное время пользователя.
+- Для mutating requests используется optimistic concurrency там, где администратор редактирует версии контента.
+- Request cancellation и deadlines передаются до PostgreSQL, object storage, Keycloak и Judge0.
+- API server имеет явные read-header/read/write/idle timeouts и graceful shutdown.
+
+## 5. Frontend
+
+### Структура
+
+```text
+frontend/src/
+├── app/                 # bootstrap, router, providers
+├── layouts/             # student/admin layouts
+├── pages/               # route components
+├── features/
+│   ├── auth/
+│   ├── course/
+│   ├── lesson/
+│   ├── practice/
+│   ├── progress/
+│   ├── comments/
+│   ├── projects/
+│   ├── profile/
+│   └── admin/
+├── shared/
+│   ├── api/
+│   ├── lib/
+│   ├── types/
+│   └── ui/
+└── test/
+```
+
+### Routing
+
+Планируемые маршруты:
+
+```text
+/
+/course
+/course/lessons/:lessonId
+/projects
+/projects/:projectId
+/profile
+/admin
+/admin/course
+/admin/tasks
+/admin/projects
+/admin/users
+/admin/comments
+```
+
+Все маршруты требуют авторизации. Admin routes дополнительно требуют роль `admin`.
+
+### State
+
+- TanStack Query — серверные данные, кеширование и invalidation.
+- Pinia — auth lifecycle и минимальное глобальное UI state.
+- Черновик задания сохраняется debounce-запросом, перед Run и при уходе со страницы.
+- Не отправлять запрос на каждый введённый символ.
+
+### Monaco
+
+- Monaco загружается лениво только на страницах с редактором или просмотром исходников.
+- Для каждого файла создаётся model с устойчивым URI.
+- После ухода со страницы models и workers освобождаются.
+- MVP требует подсветку, вкладки, diagnostics после compile/test и `gofmt`.
+- Интеграция с `gopls` через LSP bridge рассматривается после MVP; Monaco сам по себе не равен полноценному Go language server.
+- Редактор и viewer поддерживаются только в PC Web layout; mobile/narrow режим не реализуется.
+
+### Design system implementation
+
+- [`DESIGN.md`](./DESIGN.md) — единственный source of truth для palette, typography, bevels, component geometry, density и desktop viewport behavior.
+- Frontend переносит YAML tokens из `DESIGN.md` в CSS custom properties/Tailwind theme без изменения значений и семантических ролей.
+- Реализуется одна Nintendo 2001 chrome theme; theme switch и параллельная dark palette не создаются.
+- Общий shell использует wide console-like desktop chassis, carbon primary bar, pale-sky secondary strip и beveled periwinkle modules.
+- На viewport от 960px shell занимает ширину окна минус 64px и оставляет 32px outer gutter с каждой стороны. Рабочие колонки растут, служебные rails ограничиваются через `clamp`, а body copy сохраняет заданный max-width.
+- Более узкий viewport сохраняет минимальную shell width 880px и получает горизонтальный scroll без reflow, navigation disclosure или stacked rail.
+- Monaco получает отдельную согласованную chrome/inset оболочку; цвета syntax theme могут отличаться ради контраста, но outer controls и states используют project tokens.
+- Nintendo/Mario/ESRB assets и wordmarks не копируются в продукт. Они являются референсными примерами ролей и заменяются собственными assets.
+- UI implementation проверяется visual regression screenshots для поддерживаемого desktop target.
+
+## 6. Code execution
+
+### Adapter
+
+Пакет `practice` объявляет минимальный интерфейс, который он потребляет; реализация в `coderunner` знает о Judge0:
+
+```go
+type Runner interface {
+	Run(ctx context.Context, req RunRequest) (RunResult, error)
+	Test(ctx context.Context, req TestRequest) (TestResult, error)
+	Format(ctx context.Context, files []SourceFile) ([]SourceFile, error)
+}
+```
+
+Concrete Judge0 client передаётся в `practice` через этот consumer-owned interface. Контракт описывает возможности платформы и не повторяет HTTP API Judge0, поэтому Runner можно заменить без изменения модели уроков и заданий.
+
+### Submission flow
+
+```mermaid
+sequenceDiagram
+    participant UI as Browser
+    participant API as Platform API
+    participant DB as PostgreSQL
+    participant Runner as Judge0
+
+    UI->>API: POST submission(files, stdin)
+    API->>DB: load task version and hidden tests
+    API->>API: validate limits and assemble sandbox package
+    API->>Runner: submit execution
+    Runner-->>API: token/status
+    API-->>UI: platform submission id
+    UI->>API: poll result
+    API->>Runner: poll internal token
+    Runner-->>API: stdout/stderr/compile/test result
+    API->>DB: save last result and aggregate attempt
+    API-->>UI: sanitized result
+```
+
+Для коротких задач polling достаточно; WebSocket и интерактивный терминал не нужны.
+
+### Ограничения безопасности
+
+- Runner доступен только во внутренней Docker network.
+- Жёсткие лимиты CPU, wall time, memory, process count, output size и source size.
+- Ограничение количества и размера файлов.
+- Network access выключен.
+- Запуск не от root.
+- Запрещены host mounts, Docker socket и platform secrets.
+- Внешние пакеты только по allowlist/lock конкретной версии задания.
+- Infinite loops завершаются timeout.
+- stdout/stderr очищаются от управляющих последовательностей перед отображением.
+- Rate limit действует на пользователя и на IP.
+- Hidden tests собираются только на backend.
+
+Judge0 может иметь собственные PostgreSQL/Redis как внутреннюю реализацию. Бизнес-приложение не использует их и не строит на них свои модули.
+
+## 7. Auth и Keycloak
+
+### Realm
+
+- Keycloak разворачивается в составе проекта.
+- Realm export хранится в Git без секретов.
+- Роли: `student`, `admin`.
+- Self-registration выключена.
+- SPA client использует Authorization Code Flow + PKCE S256.
+- API валидирует issuer, audience и подпись JWT.
+- Local profile создаётся идемпотентно при первом успешном входе или административном provisioning.
+
+Реализованный realm называется `platform`. Public SPA client `platform-web` требует PKCE S256 и добавляет access-token audience `platform-api`; bearer-only client `platform-api` задаёт ожидаемую аудиторию API. Local issuer — `http://keycloak.localhost:18081/realms/platform`: это имя одинаково разрешается браузером в loopback и контейнерами через network alias, поэтому issuer не расходится между browser и API validation.
+
+Realm export не содержит пользователей или credentials. Local-only one-shot bootstrap идемпотентно создаёт `student` и `admin` из env после readiness Keycloak; production override отключает этот bootstrap. Browser router создаётся только после обработки OIDC callback, чтобы Vue history не возвращал удалённый authorization code в URL.
+
+### Разделение данных
+
+- Keycloak хранит credentials и identity lifecycle.
+- Platform database хранит отображаемое имя, avatar key, настройку C# и учебные данные.
+- Ключ связи — неизменяемый Keycloak `sub`, а не email.
+
+## 8. Content security
+
+### Markdown
+
+- Markdown рендерится с sanitization.
+- Raw HTML по умолчанию запрещён.
+- Ссылки получают безопасные `rel` attributes.
+- Code blocks никогда не исполняются как frontend JavaScript.
+
+### Video embeds
+
+- Принимаются только URL поддерживаемых провайдеров.
+- URL нормализуется до provider ID + video ID.
+- В базе не хранится произвольный iframe HTML.
+- CSP разрешает frame-src только для allowlisted providers.
+
+### GitHub и ZIP
+
+- GitHub import фиксирует точный commit SHA.
+- ZIP проверяется на path traversal, absolute paths, symlinks и decompression bombs.
+- Есть лимиты архива, файлов, общей распакованной величины и глубины дерева.
+- Бинарные и слишком большие файлы не показываются как текст.
+- Импортированные файлы никогда не исполняются.
+- Refresh создаёт новый immutable snapshot и выполняется только администратором.
+
+## 9. Object storage
+
+В object storage хранятся:
+
+- аватары;
+- исходные ZIP-архивы;
+- нормализованные project snapshots/file blobs;
+- изображения учебного контента, если они загружаются автором.
+
+Metadata и permissions хранятся в PostgreSQL. Локально используется MinIO, production — S3-compatible provider через один concrete adapter; interface появляется у потребляющего feature package, а не как универсальная storage abstraction.
+
+На Stage 1 adapter обслуживает private avatars: API принимает только фактически распознанные PNG/JPEG/WebP до 2 MiB, сохраняет opaque object key, а browser получает файл только через authenticated API proxy. Bucket не публикуется и не является authorization boundary.
+
+## 10. Comments
+
+- Комментарий привязан ровно к одному target: lesson, task или project.
+- Ответ хранит `parentCommentId`.
+- Глубину UI следует ограничить небольшой веткой; data model не должен требовать рекурсивной загрузки всей дискуссии.
+- Все комментарии доступны авторизованным пользователям.
+- Модерация поддерживает hide, delete и запрет новых комментариев для профиля.
+- Реакций и notification delivery нет.
+
+## 11. Progress и аналитика
+
+- Progress вычисляется из опубликованных content/task versions и пользовательского состояния.
+- Просмотр solution не блокирует completion, но сохраняется как аналитический признак.
+- Хранится последний код, а не каждая редакция.
+- Attempts — счётчик и последний результат, не журнал всех source snapshots.
+- Active time засчитывается heartbeat-запросами только при видимой странице и недавней активности.
+- Streak строится по локальной календарной дате пользователя.
+- Dashboard read model может быть денормализован только после появления реальной проблемы производительности.
+
+## 12. Docker и локальный DX
+
+### Текущее состояние после Stage 1
+
+Foundation и Identity/shell завершены; полная межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит dependency-aware graph:
+
+```text
+platform-postgres → platform-migrator
+platform-postgres → platform-keycloak → platform-keycloak-bootstrap (local only)
+platform-minio → platform-minio-bootstrap
+completed one-shots → platform-api → platform-frontend
+```
+
+Фактические services:
+
+```text
+platform-frontend
+platform-api
+platform-migrator
+platform-postgres
+platform-keycloak
+platform-keycloak-bootstrap
+platform-minio
+platform-minio-bootstrap
+```
+
+Judge0 topology появится только на Stage 3. Product endpoints текущего среза — profile/avatar и admin session policy; course/practice/progress данные всё ещё являются честными placeholders.
+
+### Host ports
+
+Порты выбраны так, чтобы локальный проект мог работать одновременно с Trenero:
+
+| Service       |       Host port |
+| ------------- | --------------: |
+| Frontend      |            3100 |
+| API           |  127.0.0.1:5200 |
+| PostgreSQL    |   internal only |
+| Keycloak      | 127.0.0.1:18081 |
+| MinIO API     |   internal only |
+| MinIO Console |   internal only |
+| Judge0        |   internal only |
+
+После создания конфигурации эта таблица, Compose, API config и Vite config должны оставаться синхронизированы.
+
+### Compose
+
+- `docker-compose.yml` описывает полный Foundation/Identity graph с healthchecks и `service_completed_successfully` для one-shot migration/bootstrap jobs.
+- PostgreSQL хранит business и Keycloak в отдельных databases/roles; MinIO bucket private и создаётся one-shot job.
+- API стартует только после migrator, local identity bootstrap и bucket bootstrap; readiness повторно проверяет PostgreSQL и object storage.
+- `docker-compose.production.yml` требует явные secrets/public issuer, отключает demo-user bootstrap, использует optimized Keycloak, снимает host port API и добавляет hardening/resource limits.
+- Realm export намеренно содержит только local redirect URIs. Production provisioning до deploy обязан установить точные HTTPS redirect URI/web origin выбранного frontend domain; wildcard для неизвестного будущего домена в Git не добавляется.
+- После подключения Judge0 он останется internal-only и не будет доступен browser напрямую.
+- Production secrets приходят из env/secret storage, а не из Git.
+- Community MinIO image закреплён для local prototype; production требует отдельно выбранного поддерживаемого S3-compatible provider/maintenance policy.
+
+### Makefile
+
+Текущий корневой Makefile предоставляет:
+
+```text
+make up
+make down
+make restart
+make status
+make logs
+make build
+make test
+make test-integration
+make test-e2e
+make lint
+make format
+make generate
+make migrate
+make migration-status
+make compose-config
+```
+
+`make up` строит graph и ждёт healthchecks; `make migrate` и `make migration-status` запускают реальный embedded goose command в одноразовом API image; `make generate` запускает закреплённый sqlc tool. Integration/E2E targets отделены от быстрых unit tests.
+
+## 13. Production
+
+Первая production-инсталляция рассчитана на один Linux VPS:
+
+- reverse proxy и TLS;
+- Docker Compose;
+- PostgreSQL volume;
+- Keycloak на PostgreSQL;
+- S3-compatible object storage;
+- закрытый Judge0 network;
+- регулярные backup database и object storage metadata;
+- healthchecks и внешний uptime probe.
+
+Обязательный минимум наблюдаемости:
+
+- `/health/live`;
+- `/health/ready`;
+- structured JSON logs;
+- correlation/request ID;
+- runner latency и failure counters;
+- импорт project failure logs.
+
+Prometheus/Grafana/Loki/Tempo не являются зависимостями MVP. Код не должен мешать позднему подключению OpenTelemetry.
+
+## 14. Testing и CI
+
+### Backend
+
+- Table-driven unit tests стандартного `testing` — completion, versioning, `solutionViewed`, moderation и error semantics.
+- HTTP tests через `httptest` — routing, JSON contracts, Problem Details, auth/ownership и основные user flows.
+- Integration tests через Testcontainers for Go — PostgreSQL, migrations, `sqlc` queries и object storage adapter.
+- Contract tests — Judge0 adapter и sanitized result mapping.
+- Security regression tests — ZIP traversal, unauthorized access, hidden test leakage.
+- Native fuzz tests — ZIP paths, Markdown/video URL normalization и другие parser boundaries, где произвольный input повышает риск.
+- Tests, которым нужна база или внешний container, имеют build/test categorization и не превращают быстрый `go test ./...` в недетерминированный suite.
+
+### Frontend
+
+- Vitest — components, stores, composables.
+- MSW или эквивалент — API scenarios.
+- Playwright — login, lesson/practice, admin publishing, comments, project viewer.
+- Accessibility checks для ключевых страниц.
+
+### Текущие CI gates
+
+- `gofmt -l` без незаписанных форматированием Go files;
+- `sqlc generate` без незакоммиченного diff;
+- `go test ./...`;
+- `go test -tags=integration ./...` с PostgreSQL migration up/down и MinIO adapter tests;
+- `go test -race ./...` отдельным обязательным job;
+- `go vet ./...`;
+- `go tool staticcheck ./...`;
+- `go tool govulncheck ./...`;
+- frontend install, lint, Vitest, type-check/build и Playwright PKCE/profile/role/desktop checks;
+- full Compose Dockerfile build и base/production config validation;
+- GitHub Actions с read-only `contents` permission.
+
+### CI gates после появления соответствующих подсистем
+
+- upgrade smoke с предыдущей schema version после появления второй migration;
+- versioned content/publishing integration и E2E scenarios на Stage 2;
+- Judge0 contract, hidden-data leakage, rate-limit и resource-isolation regressions на Stage 3;
+- ZIP/GitHub import fuzz/security suites на Stage 5;
+- backup/restore и external deployment smoke на Stage 6.
+
+## 15. Что заимствуем из Trenero
+
+Trenero в `/Users/alxshmrv/Trenero/app` — read-only инженерный референс.
+
+Конкретные source-of-truth references:
+
+| Reference                                                           | Что переиспользовать как подход                                   |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `/Users/alxshmrv/Trenero/app/PRODUCT.md`                            | Ясная product purpose, anti-references, accessibility             |
+| `/Users/alxshmrv/Trenero/app/AGENTS.md`                             | Компактная карта репозитория, DX, порты, verification rules       |
+| `/Users/alxshmrv/Trenero/app/.claude/rules/backend-architecture.md` | Общие принципы composition root, migrator и уровней тестирования  |
+| `/Users/alxshmrv/Trenero/app/.claude/rules/frontend-conventions.md` | Vue feature structure, Query/Pinia responsibilities, Docker build |
+| `/Users/alxshmrv/Trenero/app/src/docker-compose.yml`                | Healthchecks, dependency conditions, Keycloak realm import, MinIO |
+| `/Users/alxshmrv/Trenero/app/src/docker-compose.production.yml`     | Base + production override и external storage                     |
+
+Заимствуем:
+
+- source of truth в Git;
+- разделение frontend/backend/infrastructure;
+- отдельный migrator как init-container;
+- Keycloak realm import;
+- MinIO local / S3 production adapter;
+- Makefile как единый DX entrypoint;
+- base + production Compose;
+- healthchecks, CI, backup discipline;
+- feature-based frontend;
+- дисциплину доступности и проверку реальных пользовательских сценариев, но не визуальную систему.
+
+Не переносим без отдельного ADR:
+
+- RabbitMQ/MassTransit;
+- application Redis;
+- Outbox/Inbox;
+- Quartz jobs;
+- шесть bounded contexts с отдельными четырьмя слоями каждый;
+- отдельную admin SPA;
+- PWA/offline/mobile;
+- полный observability stack.
+
+## 16. Architecture decision process
+
+- `PRODUCT.md` — продуктовые инварианты.
+- `DESIGN.md` — точная визуальная система и component language.
+- `ARCHITECTURE.md` — технические решения.
+- `MVP.md` — граница первой поставки.
+- `AGENTS.md` — короткие операционные правила для работы с репозиторием.
+
+Изменение продуктового поведения сначала отражается в `PRODUCT.md`. Изменение технологии или границы сервисов отражается в `ARCHITECTURE.md`. Значимые альтернативы следует фиксировать отдельным ADR в будущем каталоге `docs/adr/`.
+
+## 17. External technical references
+
+- Monaco Editor: <https://github.com/microsoft/monaco-editor>
+- Official Go language server `gopls`: <https://go.dev/gopls/>
+- Judge0 source: <https://github.com/judge0/judge0>
+- Judge0 multi-file API: <https://ce.judge0.com/docs>
+- Official Go Playground source, fallback reference for small snippets: <https://go.googlesource.com/playground>
+- Official Go module layout: <https://go.dev/doc/modules/layout>
+- Official Go release history: <https://go.dev/doc/devel/release>
+- Go HTTP routing patterns: <https://go.dev/blog/routing-enhancements>
+- Go race detector: <https://go.dev/doc/articles/race_detector>
+- `pgx/v5`: <https://github.com/jackc/pgx>
+- `sqlc`: <https://docs.sqlc.dev/>
+- `goose`: <https://github.com/pressly/goose>
+- `coreos/go-oidc`: <https://github.com/coreos/go-oidc>
+- Staticcheck: <https://staticcheck.dev/docs/>
+- Go vulnerability management: <https://go.dev/doc/security/vuln/>
+- GitHub repository archive API: <https://docs.github.com/en/rest/repos/contents#download-a-repository-archive-tar>
+- YouTube IFrame API: <https://developers.google.com/youtube/iframe_api_reference>

@@ -1,0 +1,68 @@
+//go:build integration
+
+package migrations_test
+
+import (
+	"context"
+	"database/sql"
+	"testing"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
+
+	"platform/backend/db/migrations"
+)
+
+func TestMigrationsApplyAndRollbackOnPostgres(t *testing.T) {
+	ctx := context.Background()
+	container, err := postgres.Run(ctx,
+		"postgres:18.4-alpine3.23",
+		postgres.WithDatabase("platform"),
+		postgres.WithUsername("platform"),
+		postgres.WithPassword("platform-test"),
+		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2)),
+	)
+	if err != nil {
+		t.Fatalf("start postgres: %v", err)
+	}
+	t.Cleanup(func() { _ = container.Terminate(ctx) })
+
+	connectionString, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatalf("connection string: %v", err)
+	}
+	database, err := sql.Open("pgx", connectionString)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+
+	provider, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files)
+	if err != nil {
+		t.Fatalf("create provider: %v", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+
+	var tableName sql.NullString
+	if err := database.QueryRowContext(ctx, "SELECT to_regclass('public.user_profiles')").Scan(&tableName); err != nil {
+		t.Fatalf("query migrated table: %v", err)
+	}
+	if !tableName.Valid || tableName.String != "user_profiles" {
+		t.Fatalf("table after up = %+v", tableName)
+	}
+
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("migrate down: %v", err)
+	}
+	if err := database.QueryRowContext(ctx, "SELECT to_regclass('public.user_profiles')").Scan(&tableName); err != nil {
+		t.Fatalf("query rolled back table: %v", err)
+	}
+	if tableName.Valid {
+		t.Fatalf("table after down = %+v", tableName)
+	}
+}

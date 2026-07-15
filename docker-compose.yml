@@ -1,0 +1,172 @@
+name: go-learning-platform
+
+x-postgres-environment: &postgres-environment
+  POSTGRES_USER: platform
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-platform-password}
+  POSTGRES_DB: platform
+  KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-local-keycloak-db-password}
+
+x-keycloak-environment: &keycloak-environment
+  KC_DB: postgres
+  KC_DB_URL: jdbc:postgresql://platform-postgres:5432/keycloak
+  KC_DB_USERNAME: keycloak
+  KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-local-keycloak-db-password}
+  KC_HTTP_ENABLED: "true"
+  KC_HTTP_PORT: "18081"
+  KC_HOSTNAME: http://keycloak.localhost:${KEYCLOAK_PORT:-18081}
+  KC_HEALTH_ENABLED: "true"
+  KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-platform-admin}
+  KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-local-keycloak-admin-password}
+
+services:
+  platform-postgres:
+    image: postgres:18.4-alpine3.23@sha256:996d0920e4ff9df1fc19dacb904492f3c1ec0ec1cc338f0ad7123be7731c5f5e
+    environment: *postgres-environment
+    volumes:
+      - platform-postgres-data:/var/lib/postgresql
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform -d platform"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  platform-migrator:
+    image: go-learning-platform-api:local
+    pull_policy: never
+    environment:
+      DATABASE_URL: postgres://platform:${POSTGRES_PASSWORD:-local-platform-password}@platform-postgres:5432/platform?sslmode=disable
+    command: ["/usr/local/bin/migrate", "up"]
+    entrypoint: []
+    depends_on:
+      platform-postgres:
+        condition: service_healthy
+    restart: "no"
+
+  platform-keycloak:
+    build:
+      context: ./infrastructure/keycloak
+    image: go-learning-platform-keycloak:26.7.0
+    environment: *keycloak-environment
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      platform-postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-18081}:18081"
+    networks:
+      default:
+        aliases:
+          - keycloak.localhost
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3; grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  platform-keycloak-bootstrap:
+    image: go-learning-platform-keycloak:26.7.0
+    pull_policy: never
+    entrypoint: ["/opt/keycloak/bootstrap/bootstrap.sh"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-platform-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-local-keycloak-admin-password}
+      DEV_STUDENT_USERNAME: ${DEV_STUDENT_USERNAME:-student}
+      DEV_STUDENT_PASSWORD: ${DEV_STUDENT_PASSWORD:-local-student-password}
+      DEV_ADMIN_USERNAME: ${DEV_ADMIN_USERNAME:-admin}
+      DEV_ADMIN_PASSWORD: ${DEV_ADMIN_PASSWORD:-local-admin-password}
+    depends_on:
+      platform-keycloak:
+        condition: service_healthy
+    restart: "no"
+
+  platform-minio:
+    image: quay.io/minio/minio:RELEASE.2025-06-13T11-33-47Z@sha256:064117214caceaa8d8a90ef7caa58f2b2aeb316b5156afe9ee8da5b4d83e12c8
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-platform-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-local-minio-password}
+    volumes:
+      - platform-minio-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  platform-minio-bootstrap:
+    image: quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mc alias set platform http://platform-minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}" &&
+        mc mb --ignore-existing platform/${S3_BUCKET:-platform-private} &&
+        mc anonymous set none platform/${S3_BUCKET:-platform-private}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-platform-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-local-minio-password}
+    depends_on:
+      platform-minio:
+        condition: service_healthy
+    restart: "no"
+
+  platform-api:
+    build:
+      context: ./backend
+    image: go-learning-platform-api:local
+    environment:
+      HTTP_ADDR: ":5200"
+      DATABASE_URL: postgres://platform:${POSTGRES_PASSWORD:-local-platform-password}@platform-postgres:5432/platform?sslmode=disable
+      OIDC_ISSUER_URL: http://keycloak.localhost:${KEYCLOAK_PORT:-18081}/realms/platform
+      OIDC_AUDIENCE: platform-api
+      S3_ENDPOINT: http://platform-minio:9000
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-platform-minio}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-local-minio-password}
+      S3_BUCKET: ${S3_BUCKET:-platform-private}
+    ports:
+      - "127.0.0.1:${API_PORT:-5200}:5200"
+    depends_on:
+      platform-migrator:
+        condition: service_completed_successfully
+      platform-keycloak-bootstrap:
+        condition: service_completed_successfully
+      platform-minio-bootstrap:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:5200/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  platform-frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_OIDC_URL: http://keycloak.localhost:${KEYCLOAK_PORT:-18081}
+        VITE_OIDC_REALM: platform
+        VITE_OIDC_CLIENT_ID: platform-web
+    depends_on:
+      platform-api:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-3100}:80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+
+volumes:
+  platform-postgres-data:
+  platform-minio-data:

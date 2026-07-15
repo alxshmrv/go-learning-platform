@@ -1,0 +1,333 @@
+# Go Learning Platform — MVP
+
+> **Stage 1 Foundation + Identity и shell завершён.** MVP ещё не готов; текущая граница реализации — Stage 2 Content platform. Детальная фактическая матрица и проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
+
+## 1. Цель MVP
+
+Доказать полный учебный цикл для небольшой закрытой группы:
+
+```text
+администратор публикует урок и задание
+→ созданный вручную пользователь входит
+→ изучает урок
+→ пишет и запускает небольшой Go-код
+→ проходит проверку
+→ завершает урок
+→ видит прогресс
+→ обсуждает урок
+→ изучает эталонный проект
+```
+
+MVP создаёт платформу и инструменты наполнения. Полный Go-курс, полноценный набор задач и финальное испытание не входят в эту поставку.
+
+## 2. Обязательный scope
+
+### 2.1 Auth и профили
+
+- Keycloak поднимается вместе с проектом.
+- Self-registration выключена.
+- Пользователи создаются вручную.
+- Роли `student` и `admin`.
+- Все application routes закрыты авторизацией.
+- Пользователь редактирует отображаемое имя, аватар и настройку C#-блоков.
+- Admin видит список пользователей, их прогресс и последнее решение.
+
+### 2.2 Курс и уроки
+
+- Один курс.
+- Иерархия course/section/module/lesson.
+- Свободное открытие любого опубликованного урока.
+- Рекомендуемый следующий урок.
+- Блоки Markdown, code, callout, image, video, C# comparison и practice.
+- Inline practice между блоками теории.
+- Статусы Draft, Preview, Published.
+- Публикация versioned lesson.
+- Progress не сбрасывается после новой версии.
+
+### 2.3 Admin content editor
+
+- Дерево курса.
+- Создание, редактирование, перемещение и публикация разделов, модулей и уроков.
+- Markdown editor с preview.
+- Создание типизированных блоков.
+- Создание задания, starter files, проверки и готового решения.
+- Прикрепление безопасной YouTube-ссылки.
+- Preview до публикации.
+
+Сложный WYSIWYG не нужен.
+
+### 2.4 Практика и Runner
+
+MVP обязан поддерживать минимум:
+
+- небольшую Go-программу с проверкой stdout;
+- функцию со скрытыми тестами;
+- выбор ответа или предсказание результата;
+- показ готового решения;
+- Monaco Editor;
+- один или несколько заранее заданных файлов;
+- Run, Test и Format;
+- stdin, stdout, stderr и compile errors;
+- timeout и resource limits;
+- debounce autosave;
+- сохранение последнего кода;
+- счётчик попыток;
+- `solutionViewed`;
+- повторный запуск после completion.
+
+Все published tasks урока обязательны. Просмотр решения не мешает completion.
+
+### 2.5 Progress
+
+- Lesson/task statuses.
+- Completion action после обязательных задач.
+- Общий процент курса.
+- Прогресс разделов и модулей.
+- Завершённые уроки и задания.
+- Самостоятельно / после просмотра решения.
+- Attempts.
+- Active learning time.
+- Streak.
+- Last activity.
+- Activity calendar.
+- Небольшой набор milestone achievements.
+- Recommended next lesson.
+
+### 2.6 Comments
+
+- Комментарии под lesson, task и project.
+- Ответы на комментарии.
+- Видимость всем авторизованным пользователям.
+- Admin hide/delete.
+- Admin comment write restriction для профиля.
+- Pagination.
+
+Нет реакций и уведомлений.
+
+### 2.7 Project Library
+
+- Отдельный каталог.
+- Импорт публичного GitHub repository.
+- Загрузка ZIP.
+- Immutable snapshot.
+- Manual refresh GitHub snapshot.
+- README.
+- File tree.
+- Read-only code tabs с syntax highlighting.
+- Project/file/line annotations.
+- Search and filters.
+- Source URL и commit SHA.
+
+Проекты не исполняются.
+
+### 2.8 Search
+
+- Поиск по урокам.
+- Поиск по проектам.
+- Фильтры проектов по сложности, теме, технологии и практике.
+
+### 2.9 Visual system
+
+- Точные tokens, typography, geometry и component treatments из [`DESIGN.md`](./DESIGN.md).
+- Periwinkle metallic canvas, chrome-indigo bevels и carbon command layer.
+- Nav-gold, amber и signal-orange используются только в их зафиксированных ролях wayfinding/action.
+- Sharp/chamfered plates, hard highlights и hard bottom shadows вместо blurred elevation.
+- Dense modular desktop canvas и dual navigation hierarchy.
+- Product-specific wordmarks/assets вместо Nintendo/Mario/ESRB trademarks.
+- Monaco визуально интегрирован как inset/command module.
+- PC Web с wide console chassis — единственный поддерживаемый layout; на viewport от 960px shell занимает ширину окна минус 64px, а рабочая область использует свободную ширину.
+- Минимальная shell width — 880px, рекомендуемое окно — от 1024px.
+- На более узком viewport композиция не перестраивается: используется горизонтальный scroll, без mobile navigation disclosure и stacked rail.
+- Один theme без dark/light switch.
+- Keyboard navigation, visible focus, semantic states и базовое WCAG 2.2 AA на поддерживаемом PC viewport.
+
+### 2.10 Infrastructure
+
+- Docker Compose поднимает frontend, API, migrator, PostgreSQL, Keycloak, MinIO и Judge0.
+- API и migrator написаны на Go 1.26.x; в runtime нет .NET-компонентов.
+- PostgreSQL доступ идёт через `pgx/v5` и generated `sqlc` queries; schema изменяется SQL-миграциями `goose`.
+- Production override для VPS.
+- Healthchecks.
+- Keycloak realm export.
+- `.env.example` без секретов.
+- Structured logs.
+- Database migrations.
+- Database backup procedure.
+- CI gates из `ARCHITECTURE.md`.
+
+## 3. Не входит в MVP
+
+- Наполнение полного курса.
+- Миграция всех текущих Go/C# материалов.
+- Самостоятельная регистрация.
+- Восстановление пароля силами platform UI сверх Keycloak flow.
+- Платежи, тарифы и paywall.
+- Публичный landing и SEO pages.
+- Альтернативная theme и theme switch.
+- Favorites и личные заметки.
+- Notifications любого вида.
+- Likes/reactions.
+- AI mentor.
+- Certificates.
+- Final exam/final project.
+- Optional/bonus tasks.
+- User-created files в editor.
+- Shell terminal.
+- Arbitrary `go get` и internet access.
+- Docker/database/background server внутри задания.
+- Большие многофайловые приложения.
+- Запуск imported projects.
+- Shared/collaborative editor.
+- Mobile application, PWA и offline-first.
+- `gopls` LSP integration.
+- RabbitMQ, business Redis, Outbox/Inbox.
+- Prometheus/Grafana/Loki/Tempo как обязательные сервисы.
+
+## 4. Технические demo fixtures
+
+Для проверки MVP допускается создать только минимальный демонстрационный контент:
+
+- один раздел;
+- один модуль;
+- один урок из нескольких блоков;
+- одно stdout-задание;
+- одно hidden-tests задание;
+- один комментарий с ответом;
+- один небольшой импортированный проект.
+
+Fixture не считается реальным наполнением курса и должен легко заменяться через admin UI.
+
+## 5. Этапы реализации
+
+### Этап 0. Foundation
+
+- Git repository и monorepo layout.
+- Go module и backend scaffold с `cmd/api`, `cmd/migrate` и feature packages в `internal`.
+- Vue/TypeScript frontend scaffold.
+- Root Makefile.
+- Local Compose.
+- PostgreSQL, Keycloak, MinIO.
+- SQL schema, `sqlc` generation и `goose` migrator.
+- CI skeleton.
+- Health endpoints.
+
+**Статус: Complete.** Реализованы Git/monorepo layout, Go/Vue scaffold, feature package boundaries, root Makefile, PostgreSQL, embedded goose migrator, generated sqlc layer, Keycloak realm/clients/roles, MinIO private bucket, dependency-aware Compose graph, production override, CI gates и dependency-backed healthchecks.
+
+### Этап 1. Identity и shell
+
+- Realm, clients, roles.
+- Login/logout.
+- Auth guards.
+- UserProfile.
+- Student/admin layouts.
+- Nintendo 2001 chrome design tokens и базовые beveled components.
+
+**Статус: Complete.** Browser выполняет Authorization Code + PKCE S256; API независимо валидирует JWT и роли. Login/logout, student/admin guards, persisted UserProfile, private avatar, wide PC shell, tokens и beveled components проверены unit/integration/E2E tests. Course/admin content actions остаются disabled до соответствующих этапов.
+
+### Этап 2. Content platform
+
+- Course hierarchy.
+- Block model.
+- Draft/Preview/Published.
+- Lesson versions.
+- Admin editor.
+- Student lesson page.
+- YouTube block.
+- C# comparison preference.
+
+### Этап 3. Practice
+
+- Practice model and versions.
+- Monaco integration.
+- Judge0 adapter.
+- Run/Test/Format.
+- Hidden tests.
+- Autosave and last result.
+- Solution display.
+- Security limits and rate limiting.
+
+**Prototype slice:** Monaco surface и локальный buffer реализованы только для проверки layout. Run/Format, autosave, model/versioning, Judge0 и security boundary не реализованы; этап не закрыт.
+
+### Этап 4. Progress
+
+- Task and lesson completion.
+- Version-safe progress.
+- Active time and streak.
+- Dashboard metrics.
+- Achievements.
+- Recommended next lesson.
+
+### Этап 5. Community и projects
+
+- Comments/replies/moderation.
+- GitHub/ZIP import.
+- Snapshot viewer.
+- Annotations.
+- Search and filters.
+
+### Этап 6. Production readiness
+
+- Production Compose override.
+- Reverse proxy/TLS documentation.
+- Backups.
+- External health probe.
+- Full CI and E2E smoke.
+- Security regression tests.
+- Resource-limit verification for Runner.
+
+**Partial foundation:** есть multi-stage Dockerfiles, nginx headers, full-service healthchecks, required-secret production override и full-stack smoke для Foundation/Identity services. Production deploy, TLS/reverse proxy, backups, external probe, Judge0 topology и Runner limits отсутствуют; этап не закрыт.
+
+## 6. Acceptance scenarios
+
+MVP готов, когда подтверждены все сценарии:
+
+1. Admin создаёт пользователя в Keycloak; пользователь входит и не видит admin routes.
+2. Неавторизованный запрос к application route получает redirect/401 и не видит контент.
+3. Admin создаёт draft lesson, preview, публикует его и видит новую version.
+4. Student открывает любой published lesson независимо от предыдущего progress.
+5. C# block свёрнут или раскрыт согласно profile preference.
+6. Student вводит Go-код, перезагружает страницу и видит последний autosaved вариант.
+7. Run возвращает stdout/stderr/compile error, а infinite loop завершается timeout.
+8. Hidden tests не присутствуют в browser network payload.
+9. Student открывает solution, выполняет task, а dashboard отмечает completion after solution.
+10. После completion код можно изменить и снова запустить без потери статуса.
+11. Lesson становится Completed только после обязательных tasks и явного completion action.
+12. Новая lesson version не сбрасывает ранее сохранённый progress.
+13. Пользователь пишет комментарий и ответ; другой пользователь их видит.
+14. Admin скрывает комментарий и запрещает пользователю новые комментарии.
+15. Admin импортирует GitHub project и ZIP; project viewer показывает дерево, README и annotations.
+16. Refresh GitHub project создаёт новый snapshot и не меняет старый задним числом.
+17. Imported project невозможно запустить.
+18. `docker compose up` поднимает healthy stack с чистого окружения по документированной инструкции.
+19. CI выполняет build, lint/format и тесты backend/frontend.
+20. Основные shell, lesson, practice, dashboard и admin screens проходят visual regression против `DESIGN.md` на поддерживаемом desktop viewport.
+21. Backend проходит `gofmt`, unit/HTTP/integration tests, race tests, `go vet`, `staticcheck` и `govulncheck`; generated `sqlc` code соответствует SQL sources.
+
+## 7. Definition of Done для каждой фичи
+
+Фича считается завершённой, когда:
+
+- выполнены acceptance criteria;
+- есть тесты пропорционально риску;
+- авторизация и ownership проверены;
+- ошибки имеют понятное пользовательское состояние;
+- UI проверен на поддерживаемом PC Web viewport;
+- нет утечки hidden data или secrets;
+- обновлены `PRODUCT.md`, `ARCHITECTURE.md`, `MVP.md` или `AGENTS.md`, если решение изменилось;
+- Docker/health smoke выполнен для инфраструктурных изменений.
+
+## 8. Решения после MVP
+
+Отдельного решения потребуют:
+
+- self-registration и email lifecycle;
+- монетизация;
+- формат контрольных точек;
+- финал курса;
+- `gopls`;
+- дополнительные video providers;
+- расширение allowlist внешних Go packages;
+- выделение Runner на отдельный host;
+- публичные страницы.
+
+Они не должны незаметно попадать в MVP под видом технического рефакторинга.
