@@ -1,6 +1,6 @@
 # Go Learning Platform — MVP
 
-> **Stage 1 Foundation + Identity и shell завершён.** MVP ещё не готов; текущая граница реализации — Stage 2 Content platform. Детальная фактическая матрица и проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
+> **Stage 2A Content spine завершён.** MVP ещё не готов; текущая граница реализации — ограниченный Judge0 stdout risk spike, затем Stage 2B Content completion. Детальная фактическая матрица и проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
 
 ## 1. Цель MVP
 
@@ -196,6 +196,7 @@ MVP обязан поддерживать минимум:
 - один небольшой импортированный проект.
 
 Fixture не считается реальным наполнением курса и должен легко заменяться через admin UI.
+Demo content загружается отдельным local seed/test fixture после migrations и не является частью schema migration или production bootstrap.
 
 ## 5. Этапы реализации
 
@@ -222,18 +223,36 @@ Fixture не считается реальным наполнением курс
 - Student/admin layouts.
 - Nintendo 2001 chrome design tokens и базовые beveled components.
 
-**Статус: Complete.** Browser выполняет Authorization Code + PKCE S256; API независимо валидирует JWT и роли. Login/logout, student/admin guards, persisted UserProfile, private avatar, wide PC shell, tokens и beveled components проверены unit/integration/E2E tests. Course/admin content actions остаются disabled до соответствующих этапов.
+**Статус: Complete.** Browser выполняет Authorization Code + PKCE S256; API независимо валидирует JWT и роли. Login/logout, student/admin guards, persisted UserProfile, private avatar, wide PC shell, tokens и beveled components проверены unit/integration/E2E tests.
 
-### Этап 2. Content platform
+### Этап 2A. Content spine
+
+- Контракт mutable working copy и immutable published versions.
+- Course → section → module → lesson → lesson version → lesson block schema.
+- Блоки Markdown, code, callout и C# comparison.
+- Один заменяемый demo lesson из отдельного seed/test fixture.
+- Student course API и реальная страница последней опубликованной версии урока.
+- Минимальный admin flow: edit draft → preview → publish.
+- Доказательства, что v2 не изменяет v1, а student не видит draft/preview.
+
+В Stage 2A не входят drag-and-drop, сложное перемещение дерева, полноценный Markdown authoring UX, изображения, YouTube, practice blocks и визуально богатый admin editor.
+
+**Статус: Complete.** Schema/migration/sqlc, Go service/repository/HTTP boundary, отдельная idempotent demo fixture, real student course/lesson и minimal admin editor реализованы. Unit/HTTP/PostgreSQL/component/Playwright tests доказывают transition contract, optimistic conflict, atomic replacement, v1 immutability after v2, draft invisibility, C# preference, accessibility и visual baselines.
+
+### Judge0 risk spike после Stage 2A
+
+После закрытия Stage 2A выполняется ограниченный технический spike: одна stdout-задача проходит через backend `coderunner` adapter к internal-only Judge0. Spike не сохраняет progress, не вводит hidden tests, autosave, solution flow или полноценный task editor и не означает завершение Stage 3.
+
+### Этап 2B. Content platform completion
 
 - Course hierarchy.
 - Block model.
 - Draft/Preview/Published.
 - Lesson versions.
-- Admin editor.
-- Student lesson page.
+- Полный admin editor и операции дерева.
 - YouTube block.
-- C# comparison preference.
+- Image и остальные MVP block types.
+- Markdown authoring UX.
 
 ### Этап 3. Practice
 

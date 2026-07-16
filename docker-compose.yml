@@ -65,6 +65,22 @@ services:
         condition: service_completed_successfully
     restart: "no"
 
+  platform-content-seed:
+    image: postgres:18.4-alpine3.23@sha256:996d0920e4ff9df1fc19dacb904492f3c1ec0ec1cc338f0ad7123be7731c5f5e
+    entrypoint: ["psql"]
+    command: ["--set", "ON_ERROR_STOP=1", "--file", "/fixtures/demo_content.sql"]
+    environment:
+      PGHOST: platform-postgres
+      PGDATABASE: platform
+      PGUSER: platform_app
+      PGPASSWORD: ${POSTGRES_APP_PASSWORD:-local-postgres-app-password}
+    volumes:
+      - ./backend/db/fixtures:/fixtures:ro
+    depends_on:
+      platform-migrator:
+        condition: service_completed_successfully
+    restart: "no"
+
   platform-keycloak:
     build:
       context: ./infrastructure/keycloak
@@ -153,7 +169,7 @@ services:
     ports:
       - "127.0.0.1:5200:5200"
     depends_on:
-      platform-migrator:
+      platform-content-seed:
         condition: service_completed_successfully
       platform-keycloak-bootstrap:
         condition: service_completed_successfully

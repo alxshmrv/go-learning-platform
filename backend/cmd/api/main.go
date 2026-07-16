@@ -19,6 +19,7 @@ import (
 	"platform/backend/internal/dbsql"
 	"platform/backend/internal/httpapi"
 	"platform/backend/internal/identity"
+	"platform/backend/internal/learning"
 	"platform/backend/internal/postgres"
 	"platform/backend/internal/profile"
 )
@@ -74,6 +75,8 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 			"cause", err,
 		)
 	})
+	learningRepository := postgres.NewLearningRepository(pool)
+	learningService := learning.NewService(learningRepository)
 	readiness := func(ctx context.Context) error {
 		return checkDependencies(ctx,
 			dependencyCheck{name: "postgres", check: pool.Ping},
@@ -86,7 +89,7 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewHandler(logger, httpapi.Dependencies{
-			Verifier: verifier, Profiles: profiles, Readiness: readiness,
+			Verifier: verifier, Profiles: profiles, Learning: learningService, Readiness: readiness,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

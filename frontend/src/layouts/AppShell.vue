@@ -112,7 +112,7 @@ const currentSection = computed(() => String(route.meta.title ?? 'Платфор
         <div class="footer-status">
           <span>API</span>
           <StatusLight />
-          <span>Foundation v0.2</span>
+          <span>Content spine v0.3</span>
         </div>
       </footer>
     </div>

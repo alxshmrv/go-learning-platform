@@ -21,18 +21,19 @@
 
 ## Current state
 
-Текущий этап — **Stage 1 complete: Foundation + Identity и shell**. MVP ещё не готов; следующая граница — Stage 2 Content platform. Актуальная матрица находится в [`STATUS.md`](./STATUS.md).
+Текущий этап — **Stage 2A complete: Content spine**. MVP ещё не готов; следующая граница — ограниченный Judge0 stdout risk spike, затем Stage 2B Content completion. Актуальная матрица находится в [`STATUS.md`](./STATUS.md).
 
 В репозитории реализован следующий срез:
 
-- `frontend/` — защищённая Vue SPA с Keycloak PKCE, role guard, real profile/avatar queries, wide PC shell, lazy Monaco, Vitest diagnostic coverage и Playwright/axe;
-- `backend/` — Go API с OIDC/JWT boundary, profile/admin endpoints, pgx/sqlc persistence, S3 adapter, readiness и отдельным `cmd/migrate`;
-- `docker-compose.yml` — PostgreSQL, migrator, Keycloak + local bootstrap, MinIO + bucket bootstrap, API и frontend с health/dependency graph;
+- `frontend/` — защищённая Vue SPA с Keycloak PKCE, role guard, real profile/avatar/course/lesson queries, recoverable minimal admin content editor, wide PC shell, lazy Monaco, Vitest coverage и Playwright/axe;
+- `backend/` — Go API с OIDC/JWT boundary, profile/content/admin endpoints, pgx/sqlc persistence, immutable lesson publication, safe Markdown renderer, S3 adapter, readiness и отдельным `cmd/migrate`;
+- `docker-compose.yml` — PostgreSQL, migrator, отдельный local content seed, Keycloak + local bootstrap, MinIO + bucket bootstrap, API и frontend с health/dependency graph;
 - `docker-compose.production.yml` — required secrets, optimized Keycloak, disabled demo-user bootstrap и hardening для существующих services;
-- `.github/workflows/ci.yml` — unit/race/static/security, sqlc clean-diff, PostgreSQL/MinIO integration, PKCE E2E и container config/build gates;
-- Judge0 пока не подключён; course/practice/progress/community/project UI не должен имитировать успешные операции.
+- `docker-compose.e2e.yml` + `scripts/e2e-stack.sh` — disposable Playwright project с отдельными ports/volumes и deterministic content reset, без reuse developer database;
+- `.github/workflows/ci.yml` — backend/frontend diagnostic coverage, unit/race/static/security, sqlc clean-diff, PostgreSQL/MinIO integration, isolated PKCE E2E и base/E2E/production container config/build gates;
+- Judge0 пока не подключён; practice/progress/community/project UI не должен имитировать успешные операции.
 
-Identity/profile и shell являются завершённым Stage 1. Dashboard readouts, course/admin content modules и Monaco Run/Format остаются prototype slices и не означают готовность content, practice, progress или production acceptance scenarios.
+Identity/profile, shell и один published lesson vertical slice завершены. Demo lesson не является реальным наполнением курса; Monaco Run/Format, dashboard progress, community/project surfaces и production acceptance scenarios остаются незавершёнными.
 
 Исходные и инженерные референсы остаются read-only:
 
@@ -182,6 +183,7 @@ make lint
 make format
 make generate
 make migrate
+make seed
 make migration-status
 make compose-config
 ```

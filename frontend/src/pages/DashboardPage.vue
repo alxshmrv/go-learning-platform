@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import gopherDashboard from '@/assets/brand/gopher-dashboard.png'
 import { routeLocation, type PlatformRoute } from '@/app/navigation'
+import { usePublishedCourse } from '@/features/learning/api'
 import BevelPanel from '@/shared/ui/BevelPanel.vue'
 import ChromeIcon from '@/shared/ui/ChromeIcon.vue'
 import type { ChromeIconName } from '@/shared/ui/chrome-icons'
@@ -19,11 +21,37 @@ const modules = [
   { code: '03', label: 'Backend и HTTP', go: false, state: 'Ожидает наполнения', progress: 0 },
 ]
 
-const systems = [
-  { label: 'Маршрут', value: '0 уроков', state: 'ready' },
+const course = usePublishedCourse()
+const lessonCount = computed(
+  () =>
+    course.data.value?.sections.reduce(
+      (total, section) =>
+        total + section.modules.reduce((moduleTotal, module) => moduleTotal + module.lessons.length, 0),
+      0,
+    ) || 0,
+)
+const courseReadout = computed(() => {
+  if (course.isPending.value) return 'Загрузка'
+  if (course.isError.value) return 'Недоступен'
+  return `${lessonCount.value} опубликовано`
+})
+const courseStatus = computed(() => {
+  if (course.isPending.value) {
+    return { title: 'ПРОВЕРЯЕМ МАРШРУТ', detail: 'Запрашиваем published course через защищённый API.' }
+  }
+  if (course.isError.value) {
+    return { title: 'МАРШРУТ НЕДОСТУПЕН', detail: 'Published course API не вернул доступный маршрут.' }
+  }
+  if (lessonCount.value === 0) {
+    return { title: 'ПУБЛИКАЦИЙ НЕТ', detail: 'Content spine готов, но опубликованных уроков пока нет.' }
+  }
+  return { title: 'CONTENT SPINE ГОТОВ', detail: 'Опубликован минимальный заменяемый demo lesson.' }
+})
+const systems = computed(() => [
+  { label: 'Маршрут', value: courseReadout.value, state: course.isError.value ? 'idle' : 'ready' },
   { label: 'Практика', value: 'Runner off', state: 'idle' },
   { label: 'Проекты', value: '0 снимков', state: 'ready' },
-] as const
+] as const)
 
 const quickLinks: Array<{
   route: PlatformRoute
@@ -31,7 +59,7 @@ const quickLinks: Array<{
   label: string
   detail: string
 }> = [
-  { route: 'lessonPrototype', icon: 'practice', label: 'CODE LAB', detail: 'Осмотреть редактор' },
+  { route: 'practicePrototype', icon: 'practice', label: 'CODE LAB', detail: 'Осмотреть редактор' },
   { route: 'projects', icon: 'projects', label: 'PROJECT FILES', detail: 'Открыть библиотеку' },
 ]
 </script>
@@ -43,7 +71,7 @@ const quickLinks: Array<{
         <span v-for="index in 10" :key="index" :class="`circuit-node circuit-node--${index}`"></span>
       </div>
       <div class="hero-copy">
-        <p class="eyebrow">СИСТЕМА ОБУЧЕНИЯ // КАРКАС</p>
+        <p class="eyebrow">СИСТЕМА ОБУЧЕНИЯ // CONTENT SPINE</p>
         <h1 id="dashboard-title" aria-label="Go Backend">
           <GoWordmark decorative descriptor="BACKEND" size="display" stacked plate />
         </h1>
@@ -52,9 +80,9 @@ const quickLinks: Array<{
       </div>
       <img class="hero-gopher" :src="gopherDashboard" alt="" aria-hidden="true" />
       <div class="hero-module" aria-label="Состояние курса">
-        <span class="hero-module__index">00 / 00</span>
-        <strong>КУРС ПОКА ПУСТ</strong>
-        <p>Навигация и учебные поверхности готовы к будущему контенту.</p>
+        <span class="hero-module__index">{{ String(lessonCount).padStart(2, '0') }} PUBLISHED</span>
+        <strong>{{ courseStatus.title }}</strong>
+        <p>{{ courseStatus.detail }}</p>
       </div>
     </section>
 
@@ -69,7 +97,7 @@ const quickLinks: Array<{
           <div class="progress-track" aria-hidden="true">
             <span></span>
           </div>
-          <p>Опубликованных уроков ещё нет. Все будущие уроки останутся доступны без блокировок.</p>
+          <p>Progress ещё не подключён. Опубликованные уроки уже доступны без блокировок.</p>
         </div>
 
         <ol class="module-list">
@@ -128,8 +156,8 @@ const quickLinks: Array<{
         </dl>
       </BevelPanel>
 
-      <UtilityNotice label="ПРОТОТИП" title="Фундамент собран">
-        Сейчас можно оценить desktop shell и визуальную систему без фиктивного backend.
+      <UtilityNotice label="STAGE 2A" title="Content spine собран">
+        Реальный опубликованный урок доступен в маршруте; Runner и progress пока не подключены.
       </UtilityNotice>
     </aside>
   </div>

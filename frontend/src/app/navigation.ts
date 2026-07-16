@@ -3,9 +3,10 @@ import type { ChromeIconName } from '@/shared/ui/chrome-icons'
 export const platformRoutes = {
   dashboard: { name: 'dashboard', path: '/', title: 'Главная' },
   course: { name: 'course', path: '/course', title: 'Курс' },
-  lessonPrototype: {
-    name: 'lesson-prototype',
-    path: '/course/lessons/prototype',
+  lesson: { name: 'lesson', path: '/course/lessons/:lessonSlug', title: 'Урок' },
+  practicePrototype: {
+    name: 'practice-prototype',
+    path: '/practice/prototype',
     title: 'Практика',
   },
   projects: { name: 'projects', path: '/projects', title: 'Проекты' },
@@ -31,7 +32,7 @@ type NavigationItem = {
 export const primaryNavigation = [
   { route: 'dashboard', label: 'Главная', icon: 'home' },
   { route: 'course', label: 'Курс', icon: 'course' },
-  { route: 'lessonPrototype', label: 'Практика', icon: 'practice' },
+  { route: 'practicePrototype', label: 'Практика', icon: 'practice' },
   { route: 'projects', label: 'Проекты', icon: 'projects' },
   { route: 'admin', label: 'Админ', icon: 'admin', admin: true },
 ] satisfies PrimaryNavigationItem[]
@@ -45,10 +46,14 @@ export const secondaryNavigation = [
 
 export const utilityNavigation = [
   { route: 'course', label: 'КАРТА КУРСА' },
-  { route: 'lessonPrototype', label: 'CODE LAB' },
+  { route: 'practicePrototype', label: 'CODE LAB' },
   { route: 'projects', label: 'PROJECT FILES' },
 ] satisfies NavigationItem[]
 
 export function routeLocation(route: PlatformRoute) {
   return { name: platformRoutes[route].name }
+}
+
+export function lessonLocation(lessonSlug: string) {
+  return { name: platformRoutes.lesson.name, params: { lessonSlug } }
 }

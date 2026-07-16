@@ -1,6 +1,6 @@
 # Go Learning Platform — Architecture
 
-> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation и Stage 1 Identity/shell реализованы; фактический срез и оставшиеся расхождения отслеживаются в [`STATUS.md`](./STATUS.md). Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes определяются до первого production deploy.
+> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation, Stage 1 Identity/shell и Stage 2A Content spine реализованы; следующая граница — ограниченный Judge0 stdout risk spike, затем Stage 2B Content completion. Фактический срез и оставшиеся расхождения отслеживаются в [`STATUS.md`](./STATUS.md). Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes определяются до первого production deploy.
 
 ## 1. Архитектурные цели
 
@@ -83,7 +83,7 @@ flowchart LR
 
 Backend — один Go module, один процесс API и отдельная короткоживущая команда миграций. Код группируется по возможностям продукта, а не по механическим слоям. `internal` запрещает внешнее использование implementation packages; `cmd` содержит только entrypoints и сборку зависимостей.
 
-Фактическая структура после Stage 1; пакеты более поздних features пока содержат только границы без продуктовой реализации:
+Фактическая структура после Stage 2A; пакеты более поздних features пока содержат только границы без продуктовой реализации:
 
 ```text
 backend/
@@ -96,7 +96,7 @@ backend/
 ├── internal/
 │   ├── auth/                    # JWT identity и authorization rules
 │   ├── profile/
-│   ├── learning/
+│   ├── learning/                # content model, validation, rendering и publish use case
 │   ├── practice/
 │   ├── progress/
 │   ├── community/
@@ -110,10 +110,11 @@ backend/
 │   └── identity/                # Keycloak/OIDC adapter
 ├── db/
 │   ├── queries/                 # reviewable sqlc input queries
-│   └── migrations/              # goose SQL migrations
+│   ├── migrations/              # goose SQL migrations
+│   └── fixtures/                # заменяемые local/test data; не schema и не production bootstrap
 ```
 
-`internal/coderunner` появится вместе с Judge0 на Stage 3; пустой package заранее не создаётся.
+`internal/coderunner` появится вместе с ближайшим Judge0 risk spike; пустой package заранее не создаётся. Spike проверит adapter/infrastructure boundary, но не перенесёт Practice из Stage 3.
 
 Tests располагаются рядом с кодом как `_test.go`; общие integration fixtures допускаются в `internal/testsupport`, только если реально переиспользуются. Не создавать отдельное зеркальное дерево test projects.
 
@@ -187,6 +188,33 @@ ProjectAnnotation
 
 Контент и задания версионируются. Progress ссылается на опубликованную версию, но новая публикация не сбрасывает завершённость старой.
 
+### Stage 2A content contract
+
+`Course`, `Section`, `Module` и `Lesson` задают стабильную identity и ordering дерева. Содержимое урока живёт в `LessonVersion` и упорядоченных `LessonBlock`.
+
+- Для каждого lesson существует ровно одна working version со статусом `draft` или `preview`; она mutable и не видна student.
+- Editing обновляет working metadata/blocks с optimistic revision check и переводит `preview` обратно в `draft`.
+- Preview использует тот же renderer и DTO shape, что published lesson, но доступен только admin.
+- Publish требует актуальный `preview`, блокирует working row и одной PostgreSQL transaction копирует metadata и blocks в новую numbered `published` version.
+- Published version и принадлежащие ей blocks защищены от update/delete на database boundary. Публикация v2 не меняет строки v1.
+- После publish working copy сохраняется как основа следующей редакции и возвращается в `draft`; student queries выбирают только latest `published` version.
+- Stage 2A поддерживает только `markdown`, `code`, `callout` и `csharp_comparison`. Image, video и practice blocks появляются в Stage 2B/3.
+- Raw HTML в Stage 2A Markdown не рендерится; student получает server-rendered safe HTML, code остаётся text.
+
+Минимальный Stage 2A API:
+
+```text
+GET  /api/v1/course
+GET  /api/v1/lessons/{lessonSlug}
+GET  /api/v1/admin/course
+GET  /api/v1/admin/lessons/{lessonId}/draft
+PUT  /api/v1/admin/lessons/{lessonId}/draft
+POST /api/v1/admin/lessons/{lessonId}/preview
+POST /api/v1/admin/lessons/{lessonId}/publish
+```
+
+Demo lesson загружается отдельным local seed/test fixture после migrations. Schema migration создаёт только schema/constraints и не публикует учебный контент.
+
 ### API conventions
 
 - Base path: `/api/v1`.
@@ -217,6 +245,7 @@ frontend/src/
 ├── pages/               # route-level compositions
 ├── features/
 │   ├── admin/           # admin API/query policy
+│   ├── learning/        # course/lesson queries, lesson blocks и minimal admin editor
 │   ├── practice/        # Monaco boundary текущего prototype slice
 │   └── profile/         # profile/avatar API/query policy
 ├── shared/
@@ -231,7 +260,7 @@ frontend/src/
 └── test/                # shared Vitest setup
 ```
 
-Future `course`, `lesson`, `progress`, `comments` и `projects` feature directories появляются только вместе с соответствующей Stage 2–5 реализацией. Фактический срез и prototype limitations остаются в [`STATUS.md`](./STATUS.md).
+Future `progress`, `comments` и `projects` feature directories появляются только вместе с соответствующей Stage 4–5 реализацией. Course/lesson contracts принадлежат уже существующему `features/learning`; фактический срез и prototype limitations остаются в [`STATUS.md`](./STATUS.md).
 
 ### Dependency ownership
 
@@ -267,16 +296,22 @@ ESLint автоматически запрещает верхнеуровнев�
 
 ### Routing
 
-Планируемые маршруты:
+Текущие route contracts:
 
 ```text
 /
 /course
-/course/lessons/:lessonId
+/course/lessons/:lessonSlug
+/practice/prototype
 /projects
-/projects/:projectId
 /profile
 /admin
+```
+
+Будущие Stage 2B–5 routes добавляются в тот же catalog только вместе с реализацией:
+
+```text
+/projects/:projectId
 /admin/course
 /admin/tasks
 /admin/projects
@@ -459,12 +494,12 @@ Avatar metadata меняется одной PostgreSQL swap/clear operation, к�
 
 ## 12. Docker и локальный DX
 
-### Текущее состояние после Stage 1
+### Текущее состояние после Stage 2A
 
-Foundation и Identity/shell завершены; полная межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит dependency-aware graph:
+Foundation, Identity/shell и Content spine завершены; полная межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит dependency-aware graph:
 
 ```text
-platform-postgres → platform-postgres-bootstrap → platform-migrator
+platform-postgres → platform-postgres-bootstrap → platform-migrator → platform-content-seed (local only)
 platform-postgres-bootstrap → platform-keycloak → platform-keycloak-bootstrap (local only)
 platform-minio → platform-minio-bootstrap
 completed one-shots → platform-api → platform-frontend
@@ -477,6 +512,7 @@ platform-frontend
 platform-api
 platform-postgres-bootstrap
 platform-migrator
+platform-content-seed
 platform-postgres
 platform-keycloak
 platform-keycloak-bootstrap
@@ -484,7 +520,7 @@ platform-minio
 platform-minio-bootstrap
 ```
 
-Judge0 topology появится только на Stage 3. Product endpoints текущего среза — profile/avatar и admin session policy; course/practice/progress данные всё ещё являются честными placeholders.
+Judge0 topology появится в следующем ограниченном risk spike. Product endpoints текущего среза — profile/avatar, published course/lesson, admin session policy и admin working-copy preview/publish. Practice/progress/community/project data всё ещё отсутствуют либо представлены честными prototypes/placeholders.
 
 ### Host ports
 
@@ -502,14 +538,18 @@ Judge0 topology появится только на Stage 3. Product endpoints т
 
 После создания конфигурации эта таблица, Compose, API config, Keycloak issuer/realm redirect URI и Vite config должны оставаться синхронизированы. Эти local host ports фиксированы; env overrides не являются поддерживаемым контрактом.
 
+Playwright использует отдельный disposable Compose project: frontend `127.0.0.1:13100`, API `127.0.0.1:15200`, Keycloak `127.0.0.1:18082`. Эти порты не являются вторым runtime profile: override существует только для E2E, всегда использует собственные volumes и удаляется после suite.
+
 ### Compose
 
-- `docker-compose.yml` описывает полный Foundation/Identity graph с healthchecks и `service_completed_successfully` для one-shot migration/bootstrap jobs.
+- `docker-compose.yml` описывает полный Stage 2A graph с healthchecks и `service_completed_successfully` для one-shot migration/bootstrap/seed jobs.
 - PostgreSQL хранит business и Keycloak в отдельных databases/roles; bootstrap, migration owner и API runtime разделены, а runtime не может подключиться к identity database. MinIO bucket private и создаётся one-shot job.
-- API стартует только после migrator, local identity bootstrap и bucket bootstrap; readiness повторно проверяет PostgreSQL и object storage.
-- `docker-compose.production.yml` требует явные secrets/public issuer, отключает demo-user bootstrap, использует optimized Keycloak, снимает host port API и добавляет hardening/resource limits.
+- API стартует только после migrator, local content seed, local identity bootstrap и bucket bootstrap; readiness повторно проверяет PostgreSQL и object storage.
+- `docker-compose.production.yml` требует явные secrets/public issuer, отключает demo-user и demo-content bootstrap, использует optimized Keycloak, снимает host port API и добавляет hardening/resource limits.
+- `docker-compose.e2e.yml` меняет только test-facing ports/issuer и content seed на deterministic reset. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; Playwright запрещает reuse существующего server, сбрасывает content перед каждым test и удаляет containers/network/volumes через graceful shutdown.
+- Frontend Docker build формирует `connect-src` CSP из того же `VITE_OIDC_URL`, что использует `keycloak-js`, поэтому смена E2E/production issuer не оставляет token endpoint заблокированным старым origin.
 - Realm export намеренно содержит только local redirect URIs. Production provisioning до deploy обязан установить точные HTTPS redirect URI/web origin выбранного frontend domain; wildcard для неизвестного будущего домена в Git не добавляется.
-- После подключения Judge0 он останется internal-only и не будет доступен browser напрямую.
+- В Judge0 risk spike Runner останется internal-only и не будет доступен browser напрямую.
 - Production secrets приходят из env/secret storage, а не из Git.
 - Community MinIO image закреплён для local prototype; production требует отдельно выбранного поддерживаемого S3-compatible provider/maintenance policy.
 
@@ -531,11 +571,12 @@ make lint
 make format
 make generate
 make migrate
+make seed
 make migration-status
 make compose-config
 ```
 
-`make up` строит graph и ждёт healthchecks; `make migrate` и `make migration-status` запускают реальный embedded goose command в одноразовом API image; `make generate` запускает закреплённый sqlc tool. Integration/E2E targets отделены от быстрых unit tests.
+`make up` строит graph и ждёт healthchecks; `make migrate` и `make migration-status` запускают реальный embedded goose command в одноразовом API image; `make seed` повторяемо применяет local demo fixture после migrations; `make generate` запускает закреплённый sqlc tool. Integration/E2E targets отделены от быстрых unit tests.
 
 ## 13. Production
 
@@ -579,7 +620,7 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 
 - Vitest + Vue Test Utils — components, composables, auth/route policy и API client contracts.
 - Controlled `fetch` doubles — узкие API client scenarios; MSW добавляется, когда feature-level network workflows перестанут помещаться в этот seam.
-- Playwright — Stage 1 PKCE/profile/admin/desktop journeys и последующие critical product flows.
+- Playwright — PKCE/profile/admin/desktop journeys и Stage 2A admin publish → student read flow.
 - `@axe-core/playwright`, keyboard journey и visual baselines — accessibility и console chrome regression ключевых страниц.
 - `@vitest/coverage-v8` — диагностическое coverage handwritten frontend code без процентного threshold до решения после Stage 2.
 
@@ -587,21 +628,19 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 
 - `gofmt -l` без незаписанных форматированием Go files;
 - `sqlc generate` без незакоммиченного diff;
-- `go test ./...`;
-- `go test -tags=integration ./...` с PostgreSQL migration up/down и MinIO adapter tests;
+- `go test -coverprofile=coverage.out ./...` с диагностическим artifact handwritten backend coverage;
+- `go test -tags=integration ./...` с PostgreSQL clean/upgrade migration, content publication/immutability и MinIO adapter tests;
 - `go test -race ./...` отдельным обязательным job;
 - `go vet ./...`;
 - `go tool staticcheck ./...`;
 - `go tool govulncheck ./...`;
-- frontend install, lint, Vitest с diagnostic coverage, type-check/build и Playwright PKCE/profile/role/desktop/axe checks; coverage, browser reports и failure logs сохраняются как CI artifacts;
-- full Compose Dockerfile build и base/production config validation;
+- frontend install, lint, Vitest с diagnostic coverage, type-check/build и Playwright PKCE/profile/role/content publish/desktop/axe/visual checks на disposable E2E graph; coverage, browser reports и failure logs сохраняются как CI artifacts;
+- full Compose Dockerfile build и base/E2E/production config validation;
 - GitHub Actions с read-only `contents` permission.
 
 ### CI gates после появления соответствующих подсистем
 
-- upgrade smoke с предыдущей schema version после появления второй migration;
-- versioned content/publishing integration и E2E scenarios на Stage 2;
-- Judge0 contract, hidden-data leakage, rate-limit и resource-isolation regressions на Stage 3;
+- Judge0 adapter contract и один stdout full-stack smoke в risk spike; hidden-data leakage, rate-limit и resource-isolation regressions остаются Stage 3;
 - ZIP/GitHub import fuzz/security suites на Stage 5;
 - backup/restore и external deployment smoke на Stage 6.
 

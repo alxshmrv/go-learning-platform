@@ -20,9 +20,14 @@ export function createPlatformRouter() {
         meta: { title: platformRoutes.course.title },
       },
       {
-        ...platformRoutes.lessonPrototype,
+        ...platformRoutes.lesson,
+        component: () => import('@/pages/LessonPage.vue'),
+        meta: { title: platformRoutes.lesson.title },
+      },
+      {
+        ...platformRoutes.practicePrototype,
         component: () => import('@/pages/LessonPrototypePage.vue'),
-        meta: { title: platformRoutes.lessonPrototype.title },
+        meta: { title: platformRoutes.practicePrototype.title },
       },
       {
         ...platformRoutes.projects,

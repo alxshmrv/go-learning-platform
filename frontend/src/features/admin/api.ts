@@ -20,7 +20,7 @@ export function useAdminSession() {
   const api = useAPI()
   return useQuery({
     queryKey: adminQueryKeys.session,
-    queryFn: () => api.json<AdminSession>('/api/v1/admin/session'),
+    queryFn: ({ signal }) => api.json<AdminSession>('/api/v1/admin/session', { signal }),
   })
 }
 
@@ -28,7 +28,7 @@ export function usePlatformReadiness() {
   const api = useAPI()
   return useQuery({
     queryKey: adminQueryKeys.readiness,
-    queryFn: () => api.json<PlatformReadiness>('/health/ready'),
+    queryFn: ({ signal }) => api.json<PlatformReadiness>('/health/ready', { signal }),
     retry: false,
   })
 }

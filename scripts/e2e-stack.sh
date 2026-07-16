@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+
+project_name="go-learning-platform-e2e"
+repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
+compose() {
+  docker compose \
+    --project-name "$project_name" \
+    --file "$repo_root/docker-compose.yml" \
+    --file "$repo_root/docker-compose.e2e.yml" \
+    "$@"
+}
+
+cleanup() {
+  compose down --volumes --remove-orphans
+}
+
+finish() {
+  status=$?
+  trap - EXIT INT TERM
+  mkdir -p "$repo_root/frontend/test-results"
+  compose logs --no-color > "$repo_root/frontend/test-results/compose.log" 2>&1 || true
+  cleanup
+  exit "$status"
+}
+
+case "${1:-}" in
+  up)
+    cleanup
+    trap finish EXIT INT TERM
+    compose up --build
+    ;;
+  reset-content)
+    compose run --rm --no-deps platform-content-seed
+    ;;
+  logs)
+    compose logs --no-color
+    ;;
+  cleanup)
+    cleanup
+    ;;
+  *)
+    echo "usage: $0 {up|reset-content|logs|cleanup}" >&2
+    exit 2
+    ;;
+esac

@@ -4,6 +4,7 @@ export class APIError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message)
   }
@@ -27,13 +28,15 @@ export function createAPIClient(accessToken: () => Promise<string>): APIClient {
     })
     if (!response.ok) {
       let message = `API request failed with status ${response.status}`
+      let code: string | undefined
       try {
-        const problem = (await response.json()) as { detail?: string; title?: string }
+        const problem = (await response.json()) as { detail?: string; title?: string; code?: string }
         message = problem.detail || problem.title || message
+        code = problem.code
       } catch {
         // Preserve the status-based fallback for non-JSON proxy failures.
       }
-      throw new APIError(response.status, message)
+      throw new APIError(response.status, message, code)
     }
     return response
   }

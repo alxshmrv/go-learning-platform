@@ -530,7 +530,7 @@ Coverage — диагностический сигнал, а не доказат
 - при исправлении бага требовать покрытие конкретного механизма независимо от общего процента;
 - после Stage 2 принять отдельное решение о non-regression threshold для handwritten packages/files.
 
-Frontend coverage собирается командой `npm run test:coverage` через `@vitest/coverage-v8` для handwritten `src` files. CI сохраняет text, HTML и JSON summary как диагностические evidence; percentage threshold до решения после Stage 2 отсутствует.
+Backend coverage собирается `go test -coverprofile=coverage.out ./...`, frontend coverage — командой `npm run test:coverage` через `@vitest/coverage-v8` для handwritten `src` files. CI сохраняет backend profile и frontend text/HTML/JSON summary как диагностические evidence; percentage threshold до решения после Stage 2 отсутствует.
 
 ## 13. CI и локальная cadence
 
@@ -573,7 +573,7 @@ make compose-config
 
 ```text
 go fmt ./...
-go test ./...
+go test -coverprofile=coverage.out ./...
 go test -tags=integration ./...
 go test -race ./...
 go vet ./...
@@ -592,7 +592,7 @@ npm run build
 npm run test:e2e
 ```
 
-После `go fmt ./...` и `go tool sqlc generate` repository diff должен содержать только осознанные изменения. Integration и E2E tests обязаны ждать readiness condition, а не фиксированное время. Frontend CI сохраняет coverage, Playwright report/test-results и Compose logs при E2E failure, чтобы retry не скрывал первичную причину.
+После `go fmt ./...` и `go tool sqlc generate` repository diff должен содержать только осознанные изменения. Integration и E2E tests обязаны ждать readiness condition, а не фиксированное время. Playwright запускает отдельный disposable Compose project, не переиспользует developer server/database, сбрасывает content fixture перед каждым test и удаляет test volumes после suite. CI сохраняет backend/frontend coverage, Playwright report/test-results и E2E Compose logs при failure, чтобы retry не скрывал первичную причину.
 
 ## 14. Stage-specific обязательства
 
@@ -610,12 +610,28 @@ npm run test:e2e
 - shell visual/accessibility regression;
 - graceful shutdown/cancellation.
 
-### Stage 2 — Content platform
+### Stage 2A — Content spine
 
-Добавить до объявления stage complete:
+Добавить до объявления Stage 2A complete:
+
+- unit tests transitions `draft → preview`, edit-after-preview и publish preconditions;
+- PostgreSQL integration clean/upgrade migrations, atomic draft replacement, immutable v1 после v2 и transaction rollback;
+- HTTP tests admin role, optimistic conflict, preview visibility и published-only student access;
+- Markdown boundary tests, включая raw HTML и unsafe link rejection;
+- component tests course/lesson states, admin dirty/error/pending flow и C# preference;
+- Playwright journey `admin edits draft → preview → publish → student reads`;
+- visual/accessibility baselines student lesson и minimal admin editor.
+
+### Judge0 risk spike
+
+Spike после Stage 2A требует controlled Judge0 contract server и одного full-stack stdout smoke. Он не заменяет Stage 3 hidden-data, limits, persistence и resource-isolation evidence.
+
+### Stage 2B — Content platform completion
+
+Добавить до объявления полного Stage 2 complete:
 
 - unit tests status transitions, ordering и immutable versions;
-- PostgreSQL integration clean/upgrade migrations, version creation и transaction rollback;
+- PostgreSQL integration ordering и расширенных content operations;
 - HTTP tests admin policy, preview visibility, published-only student access и safe video URLs;
 - Markdown/video normalization boundary и fuzz tests;
 - component tests admin editor, preview, C# preference и error/dirty states;

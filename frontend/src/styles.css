@@ -4,4 +4,5 @@
 @import "./styles/primitives.css";
 @import "./styles/pages/dashboard.css";
 @import "./styles/pages/content.css";
+@import "./styles/pages/content-spine.css";
 @import "./styles/pages/practice.css";

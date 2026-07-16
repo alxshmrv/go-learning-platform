@@ -1,4 +1,4 @@
-.PHONY: up down restart status logs build test test-integration test-e2e lint format generate migrate migration-status compose-config
+.PHONY: up down restart status logs build test test-integration test-e2e lint format generate migrate seed migration-status compose-config
 
 up:
 	docker compose up --build -d --wait
@@ -20,7 +20,7 @@ build:
 	docker compose build
 
 test:
-	cd backend && go test ./...
+	cd backend && go test -coverprofile=coverage.out ./...
 	cd frontend && npm run test:coverage
 
 test-integration:
@@ -44,8 +44,12 @@ generate:
 migrate:
 	docker compose run --rm platform-migrator /usr/local/bin/migrate up
 
+seed:
+	docker compose run --rm platform-content-seed
+
 migration-status:
 	docker compose run --rm platform-migrator /usr/local/bin/migrate status
 
 compose-config:
 	docker compose config --quiet
+	docker compose -f docker-compose.yml -f docker-compose.e2e.yml config --quiet

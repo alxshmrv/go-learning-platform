@@ -1,0 +1,32 @@
+services:
+  platform-content-seed:
+    command: ["--set", "ON_ERROR_STOP=1", "--file", "/fixtures/reset_e2e_content.sql"]
+    environment:
+      PGUSER: platform_migrator
+      PGPASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:-local-postgres-migrator-password}
+
+  platform-keycloak:
+    environment:
+      KC_HTTP_PORT: "18082"
+      KC_HOSTNAME: http://keycloak.localhost:18082
+    ports: !override
+      - "127.0.0.1:18082:18082"
+
+  platform-keycloak-bootstrap:
+    environment:
+      KEYCLOAK_INTERNAL_URL: http://platform-keycloak:18082
+
+  platform-api:
+    environment:
+      OIDC_ISSUER_URL: http://keycloak.localhost:18082/realms/platform
+    ports: !override
+      - "127.0.0.1:15200:5200"
+
+  platform-frontend:
+    build:
+      args:
+        VITE_OIDC_URL: http://keycloak.localhost:18082
+        VITE_OIDC_REALM: platform
+        VITE_OIDC_CLIENT_ID: platform-web
+    ports: !override
+      - "127.0.0.1:13100:80"

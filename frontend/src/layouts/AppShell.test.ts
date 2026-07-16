@@ -33,7 +33,8 @@ async function mountShell(initialRoute = '/') {
     routes: [
       { ...platformRoutes.dashboard, component: EmptyPage },
       { ...platformRoutes.course, component: EmptyPage },
-      { ...platformRoutes.lessonPrototype, component: EmptyPage },
+      { ...platformRoutes.lesson, component: EmptyPage },
+      { ...platformRoutes.practicePrototype, component: EmptyPage },
       { ...platformRoutes.projects, component: EmptyPage },
       { ...platformRoutes.profile, component: EmptyPage },
       { ...platformRoutes.admin, component: EmptyPage },

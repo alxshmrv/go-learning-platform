@@ -38,27 +38,34 @@ describe('createAPIClient', () => {
   it.each([
     {
       name: 'detail',
-      response: () => Response.json({ title: 'Ошибка', detail: 'Точное описание' }, { status: 409 }),
+      response: () =>
+        Response.json(
+          { title: 'Ошибка', detail: 'Точное описание', code: 'lesson_revision_conflict' },
+          { status: 409 },
+        ),
       message: 'Точное описание',
+      code: 'lesson_revision_conflict',
     },
     {
       name: 'title',
       response: () => Response.json({ title: 'Доступ запрещён' }, { status: 403 }),
       message: 'Доступ запрещён',
+      code: undefined,
     },
     {
       name: 'non-json fallback',
       response: () => new Response('proxy unavailable', { status: 502 }),
       message: 'API request failed with status 502',
+      code: undefined,
     },
-  ])('maps $name errors to APIError', async ({ response, message }) => {
+  ])('maps $name errors to APIError', async ({ response, message, code }) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response()))
     const client = createAPIClient(async () => 'token')
 
     const error = await client.json('/api/v1/probe').catch((caught: unknown) => caught)
 
     expect(error).toBeInstanceOf(APIError)
-    expect(error).toMatchObject({ status: response().status, message })
+    expect(error).toMatchObject({ status: response().status, message, code })
   })
 
   it('returns blobs and propagates the request cancellation signal', async () => {

@@ -8,6 +8,69 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Course struct {
+	ID        string             `json:"id"`
+	Slug      string             `json:"slug"`
+	Title     string             `json:"title"`
+	Position  int32              `json:"position"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CourseModule struct {
+	ID        string             `json:"id"`
+	SectionID string             `json:"section_id"`
+	Title     string             `json:"title"`
+	Position  int32              `json:"position"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CourseSection struct {
+	ID        string             `json:"id"`
+	CourseID  string             `json:"course_id"`
+	Title     string             `json:"title"`
+	Position  int32              `json:"position"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type Lesson struct {
+	ID        string             `json:"id"`
+	ModuleID  string             `json:"module_id"`
+	Slug      string             `json:"slug"`
+	Position  int32              `json:"position"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type LessonBlock struct {
+	ID              string             `json:"id"`
+	LessonVersionID string             `json:"lesson_version_id"`
+	Position        int32              `json:"position"`
+	Kind            string             `json:"kind"`
+	Title           pgtype.Text        `json:"title"`
+	Body            string             `json:"body"`
+	Language        pgtype.Text        `json:"language"`
+	CalloutTone     pgtype.Text        `json:"callout_tone"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type LessonVersion struct {
+	ID             string             `json:"id"`
+	LessonID       string             `json:"lesson_id"`
+	Status         string             `json:"status"`
+	IsWorking      bool               `json:"is_working"`
+	VersionNumber  pgtype.Int4        `json:"version_number"`
+	Title          string             `json:"title"`
+	Summary        string             `json:"summary"`
+	Revision       int32              `json:"revision"`
+	SourceRevision pgtype.Int4        `json:"source_revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+}
+
 type UserProfile struct {
 	Subject           string             `json:"subject"`
 	DisplayName       string             `json:"display_name"`

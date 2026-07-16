@@ -26,6 +26,13 @@ services:
     environment:
       DATABASE_URL: postgres://platform_migrator:${POSTGRES_MIGRATOR_PASSWORD:?POSTGRES_MIGRATOR_PASSWORD is required}@platform-postgres:5432/platform?sslmode=disable
 
+  platform-content-seed:
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["exit 0"]
+    environment:
+      PGPASSWORD: disabled-in-production
+    volumes: !reset []
+
   platform-keycloak:
     command: ["start", "--optimized", "--import-realm"]
     environment:

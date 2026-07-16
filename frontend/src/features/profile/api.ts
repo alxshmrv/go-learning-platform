@@ -16,7 +16,7 @@ export function useProfile() {
   const api = useAPI()
   return useQuery({
     queryKey: profileKey,
-    queryFn: () => api.json<UserProfile>('/api/v1/profile'),
+    queryFn: ({ signal }) => api.json<UserProfile>('/api/v1/profile', { signal }),
   })
 }
 

@@ -8,7 +8,7 @@ export default defineConfig({
   reporter: 'html',
   snapshotPathTemplate: '{testDir}/__screenshots__/{projectName}/{testFilePath}/{arg}{ext}',
   use: {
-    baseURL: 'http://localhost:3100',
+    baseURL: 'http://localhost:13100',
     trace: 'on-first-retry',
     colorScheme: 'light',
   },
@@ -21,10 +21,11 @@ export default defineConfig({
   webServer: process.env.E2E_EXTERNAL_SERVER
     ? undefined
     : {
-        command: 'docker compose up --build',
+        command: './scripts/e2e-stack.sh up',
         cwd: '..',
-        url: 'http://localhost:3100/health/ready',
-        reuseExistingServer: !process.env.CI,
+        url: 'http://localhost:13100/health/ready',
+        reuseExistingServer: false,
+        gracefulShutdown: { signal: 'SIGTERM', timeout: 30_000 },
         timeout: 300_000,
       },
 })

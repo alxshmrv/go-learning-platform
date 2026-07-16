@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"platform/backend/internal/auth"
+	"platform/backend/internal/learning"
 	"platform/backend/internal/profile"
 )
 
@@ -33,9 +34,20 @@ type ProfileService interface {
 	DeleteAvatar(context.Context, auth.Identity) (profile.Profile, error)
 }
 
+type LearningService interface {
+	PublishedCourse(context.Context) (learning.Course, error)
+	AdminCourse(context.Context) (learning.Course, error)
+	PublishedLesson(context.Context, string) (learning.LessonDocument, error)
+	WorkingLesson(context.Context, string) (learning.LessonDocument, error)
+	UpdateWorkingLesson(context.Context, string, int32, string, string, []learning.Block) (learning.LessonDocument, error)
+	Preview(context.Context, string, int32) (learning.LessonDocument, error)
+	Publish(context.Context, string, int32) (learning.LessonDocument, learning.LessonDocument, error)
+}
+
 type Dependencies struct {
 	Verifier  auth.Verifier
 	Profiles  ProfileService
+	Learning  LearningService
 	Readiness func(context.Context) error
 }
 
@@ -48,6 +60,7 @@ type problemDetails struct {
 	Title  string `json:"title"`
 	Status int    `json:"status"`
 	Detail string `json:"detail,omitempty"`
+	Code   string `json:"code,omitempty"`
 }
 
 // NewHandler builds the public health boundary and the authenticated product API.
@@ -58,7 +71,14 @@ func NewHandler(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	api.HandleFunc("GET /api/v1/profile/avatar", getAvatar(dependencies.Profiles))
 	api.HandleFunc("PUT /api/v1/profile/avatar", putAvatar(dependencies.Profiles))
 	api.HandleFunc("DELETE /api/v1/profile/avatar", deleteAvatar(dependencies.Profiles))
+	api.HandleFunc("GET /api/v1/course", getPublishedCourse(dependencies.Learning))
+	api.HandleFunc("GET /api/v1/lessons/{lessonSlug}", getPublishedLesson(dependencies.Learning))
 	api.Handle("GET /api/v1/admin/session", requireRole(auth.RoleAdmin, http.HandlerFunc(adminSession)))
+	api.Handle("GET /api/v1/admin/course", requireRole(auth.RoleAdmin, getAdminCourse(dependencies.Learning)))
+	api.Handle("GET /api/v1/admin/lessons/{lessonId}/draft", requireRole(auth.RoleAdmin, getLessonDraft(dependencies.Learning)))
+	api.Handle("PUT /api/v1/admin/lessons/{lessonId}/draft", requireRole(auth.RoleAdmin, updateLessonDraft(dependencies.Learning)))
+	api.Handle("POST /api/v1/admin/lessons/{lessonId}/preview", requireRole(auth.RoleAdmin, previewLesson(dependencies.Learning)))
+	api.Handle("POST /api/v1/admin/lessons/{lessonId}/publish", requireRole(auth.RoleAdmin, publishLesson(dependencies.Learning)))
 	api.HandleFunc("/", notFound)
 
 	mux := http.NewServeMux()
@@ -106,12 +126,16 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 func writeProblem(w http.ResponseWriter, status int, title, detail string) {
+	writeCodedProblem(w, status, title, detail, "")
+}
+
+func writeCodedProblem(w http.ResponseWriter, status int, title, detail, code string) {
 	w.Header().Set("Content-Type", problemContentType)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(problemDetails{
-		Type: "about:blank", Title: title, Status: status, Detail: detail,
+		Type: "about:blank", Title: title, Status: status, Detail: detail, Code: code,
 	})
 }
 
@@ -289,6 +313,14 @@ func mapError(w http.ResponseWriter, request *http.Request, err error) {
 		writeProblem(w, http.StatusBadRequest, "Invalid Request", err.Error())
 	case errors.Is(err, profile.ErrAvatarNotFound), errors.Is(err, profile.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "Not Found", err.Error())
+	case errors.Is(err, learning.ErrInvalidDraft):
+		writeCodedProblem(w, http.StatusBadRequest, "Invalid Lesson Draft", err.Error(), "lesson_draft_invalid")
+	case errors.Is(err, learning.ErrConflict):
+		writeCodedProblem(w, http.StatusConflict, "Content Conflict", err.Error(), "lesson_revision_conflict")
+	case errors.Is(err, learning.ErrInvalidState):
+		writeCodedProblem(w, http.StatusConflict, "Content Conflict", err.Error(), "lesson_state_conflict")
+	case errors.Is(err, learning.ErrNotFound):
+		writeCodedProblem(w, http.StatusNotFound, "Not Found", err.Error(), "lesson_not_found")
 	default:
 		recordRequestFailure(request.Context(), err)
 		writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "")

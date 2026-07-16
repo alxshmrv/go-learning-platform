@@ -2,7 +2,7 @@
 set -euo pipefail
 
 kcadm=/opt/keycloak/bin/kcadm.sh
-server="http://platform-keycloak:18081"
+server="${KEYCLOAK_INTERNAL_URL:-http://platform-keycloak:18081}"
 
 "${kcadm}" config credentials \
   --server "${server}" \

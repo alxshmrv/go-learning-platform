@@ -1,0 +1,8 @@
+.admin-content-flow__path small,
+.admin-content-flow .panel-header__meta,
+.admin-content-flow .version-cartridge small,
+.lesson-page .version-cartridge strong,
+.lesson-page .lesson-reading-column .panel-header__meta,
+.lesson-page .lesson-version-readout div:nth-child(2) dd {
+  visibility: hidden !important;
+}
