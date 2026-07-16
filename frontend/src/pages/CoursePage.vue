@@ -1,29 +1,32 @@
 <script setup lang="ts">
-import { RouterLink } from 'vue-router'
-
 import gopherCourse from '@/assets/brand/gopher-course.png'
+import { routeLocation } from '@/app/navigation'
 import BevelPanel from '@/shared/ui/BevelPanel.vue'
+import PageTitlePlate from '@/shared/ui/PageTitlePlate.vue'
 import PanelHeader from '@/shared/ui/PanelHeader.vue'
+import SignalLink from '@/shared/ui/SignalLink.vue'
 </script>
 
 <template>
   <div class="content-page">
-    <header class="page-title-plate page-title-plate--with-mascot">
-      <div>
-        <p class="eyebrow">COURSE MAP // 00</p>
-        <h1>Учебный маршрут</h1>
-        <p>Последовательная карта курса появится здесь после публикации первых материалов.</p>
-      </div>
-      <img class="page-mascot page-mascot--course" :src="gopherCourse" alt="" aria-hidden="true" />
-      <div class="title-dial" aria-label="Опубликовано 0 уроков">
-        <span>LESSONS</span>
-        <strong>000</strong>
-      </div>
-    </header>
+    <PageTitlePlate
+      eyebrow="COURSE MAP // 00"
+      title="Учебный маршрут"
+      description="Последовательная карта курса появится здесь после публикации первых материалов."
+      :mascot-src="gopherCourse"
+      mascot-placement="course"
+    >
+      <template #aside>
+        <div class="title-dial" aria-label="Опубликовано 0 уроков">
+          <span>LESSONS</span>
+          <strong>000</strong>
+        </div>
+      </template>
+    </PageTitlePlate>
 
     <div class="course-layout">
       <BevelPanel tone="light">
-        <PanelHeader label="Разделы курса" icon="≡" meta="0 опубликовано" />
+        <PanelHeader label="Разделы курса" icon="course" meta="0 опубликовано" />
         <div class="course-empty">
           <div class="course-empty__diagram" aria-hidden="true">
             <span>SECTION</span><i></i><span>MODULE</span><i></i><span>LESSON</span>
@@ -33,14 +36,12 @@ import PanelHeader from '@/shared/ui/PanelHeader.vue'
             Каркас уже поддерживает будущую структуру «раздел → модуль → урок». Прототип не
             подменяет её демонстрационными темами.
           </p>
-          <RouterLink class="inline-action" to="/course/lessons/prototype">
-            Осмотреть поверхность урока <span aria-hidden="true">›</span>
-          </RouterLink>
+          <SignalLink label="Осмотреть поверхность урока" :to="routeLocation('lessonPrototype')" />
         </div>
       </BevelPanel>
 
       <BevelPanel tone="inset">
-        <PanelHeader label="Правила маршрута" icon="i" />
+        <PanelHeader label="Правила маршрута" icon="info" />
         <ul class="rules-list">
           <li><span>01</span>Все опубликованные уроки доступны сразу.</li>
           <li><span>02</span>Практика находится внутри урока.</li>

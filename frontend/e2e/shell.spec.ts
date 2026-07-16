@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page, test } from '@playwright/test'
 
 const student = {
@@ -34,12 +35,27 @@ async function resetStudentProfile(page: Page) {
   }
 }
 
-test('student authenticates through PKCE and sees the approved chrome surface', async ({ page }) => {
+async function loginStudentAtBaseline(page: Page) {
   await login(page)
+  await resetStudentProfile(page)
+  await page.goto('/')
+}
+
+async function expectNoAccessibilityViolations(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze()
+
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+}
+
+test('student authenticates through PKCE and sees the approved chrome surface', async ({ page }) => {
+  await loginStudentAtBaseline(page)
   await expect(page.getByRole('heading', { name: 'Go Backend', exact: true })).toBeVisible()
   await expect(page.locator('.hero-gopher')).toBeVisible()
   await expect(page.locator('.masthead-gopher')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Админ' })).toHaveCount(0)
+  await expectNoAccessibilityViolations(page)
   await expect(page).toHaveScreenshot('dashboard.png', {
     fullPage: true,
     animations: 'disabled',
@@ -48,7 +64,7 @@ test('student authenticates through PKCE and sees the approved chrome surface', 
 
 test('desktop shell fills a wide viewport with minimal outer gutters', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await login(page)
+  await loginStudentAtBaseline(page)
 
   const shell = await page.locator('.site-frame').boundingBox()
 
@@ -58,7 +74,7 @@ test('desktop shell fills a wide viewport with minimal outer gutters', async ({ 
 })
 
 test('course and lazy Monaco practice surfaces remain navigable', async ({ page }) => {
-  await login(page)
+  await loginStudentAtBaseline(page)
   await page.goto('/course')
   await expect(page.getByRole('heading', { name: 'Учебный маршрут' })).toBeVisible()
   await expect(page.locator('.page-mascot--course')).toBeVisible()
@@ -78,8 +94,8 @@ test('course and lazy Monaco practice surfaces remain navigable', async ({ page 
 })
 
 test('profile persists preferences and stores a private avatar', async ({ page }) => {
-  await login(page)
-  await resetStudentProfile(page)
+  await loginStudentAtBaseline(page)
+  await page.goto('/profile')
 
   try {
     const displayName = page.getByRole('textbox', { name: 'ОТОБРАЖАЕМОЕ ИМЯ' })
@@ -88,6 +104,8 @@ test('profile persists preferences and stores a private avatar', async ({ page }
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
       'base64',
     )
+
+    await expectNoAccessibilityViolations(page)
 
     await displayName.fill('UNSAVED-PROBE')
     await page.locator('input[type="file"]').setInputFiles({
@@ -114,9 +132,22 @@ test('profile persists preferences and stores a private avatar', async ({ page }
 })
 
 test('student is redirected away from the admin route', async ({ page }) => {
-  await login(page)
+  await loginStudentAtBaseline(page)
   await page.goto('/admin')
   await expect(page).toHaveURL('http://localhost:3100/')
+})
+
+test('keyboard can skip the console chrome and focus the main content', async ({ page }) => {
+  await loginStudentAtBaseline(page)
+  await expect(page.getByRole('heading', { name: 'Go Backend', exact: true })).toBeVisible()
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+
+  await page.keyboard.press('Tab')
+  const skipLink = page.getByRole('link', { name: 'К содержимому' })
+  await expect(skipLink).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  await expect(page.locator('#main-content')).toBeFocused()
 })
 
 test('admin route is visible and independently authorized by the API', async ({ page }) => {
@@ -124,4 +155,9 @@ test('admin route is visible and independently authorized by the API', async ({ 
   await page.getByRole('link', { name: 'Админ' }).click()
   await expect(page.getByRole('heading', { name: 'Управление платформой' })).toBeVisible()
   await expect(page.getByText('Access verified')).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+  await expect(page).toHaveScreenshot('admin.png', {
+    fullPage: true,
+    animations: 'disabled',
+  })
 })

@@ -2,25 +2,29 @@
 import gopherProjects from '@/assets/brand/gopher-projects.png'
 import BevelPanel from '@/shared/ui/BevelPanel.vue'
 import GoWordmark from '@/shared/ui/GoWordmark.vue'
+import PageTitlePlate from '@/shared/ui/PageTitlePlate.vue'
 import PanelHeader from '@/shared/ui/PanelHeader.vue'
 </script>
 
 <template>
   <div class="content-page">
-    <header class="page-title-plate page-title-plate--ice page-title-plate--with-mascot">
-      <div>
-        <p class="eyebrow">READ ONLY // PROJECT LIBRARY</p>
-        <h1>Библиотека проектов</h1>
-        <p aria-label="Эталонные Go-проекты будут доступны для чтения и разбора, но никогда для запуска.">
+    <PageTitlePlate
+      eyebrow="READ ONLY // PROJECT LIBRARY"
+      title="Библиотека проектов"
+      :mascot-src="gopherProjects"
+      mascot-placement="projects"
+      tone="ice"
+    >
+      <template #description>
+        <span aria-label="Эталонные Go-проекты будут доступны для чтения и разбора, но никогда для запуска.">
           Эталонные <GoWordmark decorative size="inline" />-проекты будут доступны для чтения и разбора,
           но никогда для запуска.
-        </p>
-      </div>
-      <img class="page-mascot page-mascot--projects" :src="gopherProjects" alt="" aria-hidden="true" />
-    </header>
+        </span>
+      </template>
+    </PageTitlePlate>
 
     <BevelPanel tone="light">
-      <PanelHeader label="Каталог" icon="⌕" meta="0 проектов" />
+      <PanelHeader label="Каталог" icon="search" meta="0 проектов" />
       <form class="filter-console" @submit.prevent>
         <label>
           <span>ПОИСК</span>

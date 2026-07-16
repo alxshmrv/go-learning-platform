@@ -1,4 +1,4 @@
-import { VueQueryPlugin } from '@tanstack/vue-query'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createApp } from 'vue'
 
 import App from './App.vue'
@@ -11,10 +11,11 @@ await auth.initialize()
 const { createPlatformRouter } = await import('./app/router')
 const router = createPlatformRouter()
 installAuthGuard(router, auth)
+const queryClient = new QueryClient()
 
 createApp(App)
   .provide(authKey, auth)
-  .provide(apiKey, createAPIClient(auth))
+  .provide(apiKey, createAPIClient(auth.accessToken))
   .use(router)
-  .use(VueQueryPlugin)
+  .use(VueQueryPlugin, { queryClient })
   .mount('#app')

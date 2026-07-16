@@ -4,33 +4,26 @@ import { RouterLink, RouterView, useRoute } from 'vue-router'
 
 import gopherHeader from '@/assets/brand/gopher-header.png'
 import { useAuth } from '@/app/auth'
+import {
+  primaryNavigation,
+  routeLocation,
+  secondaryNavigation,
+  utilityNavigation,
+} from '@/app/navigation'
 import { useProfile } from '@/features/profile/api'
+import ChromeIcon from '@/shared/ui/ChromeIcon.vue'
 import GoWordmark from '@/shared/ui/GoWordmark.vue'
+import StatusLight from '@/shared/ui/StatusLight.vue'
 
 const route = useRoute()
 const auth = useAuth()
 const profile = useProfile()
 const displayName = computed(() => profile.data.value?.displayName || auth.state.displayName)
 
-const allPrimaryLinks = [
-  { to: '/', label: 'Главная', glyph: '⌂' },
-  { to: '/course', label: 'Курс', glyph: '≡' },
-  { to: '/course/lessons/prototype', label: 'Практика', glyph: '>_' },
-  { to: '/projects', label: 'Проекты', glyph: '▦' },
-  { to: '/admin', label: 'Админ', glyph: '◆', admin: true },
-]
-const primaryLinks = computed(() => allPrimaryLinks.filter((link) => !link.admin || auth.hasRole('admin')))
-
-const secondaryLinks = [
-  { to: '/course', label: 'Маршрут' },
-  { to: '/', label: 'Активность' },
-  { to: '/projects', label: 'Библиотека' },
-  { to: '/profile', label: 'Профиль' },
-]
-
-const currentSection = computed(
-  () => primaryLinks.value.find((link) => route.path === link.to)?.label ?? 'Платформа',
+const primaryLinks = computed(() =>
+  primaryNavigation.filter((link) => !link.admin || auth.hasRole('admin')),
 )
+const currentSection = computed(() => String(route.meta.title ?? 'Платформа'))
 </script>
 
 <template>
@@ -38,7 +31,7 @@ const currentSection = computed(
 
   <div class="site-frame">
     <header class="masthead" aria-label="Шапка платформы">
-      <RouterLink to="/" class="brand-lockup" aria-label="Go Backend — на главную">
+      <RouterLink :to="routeLocation('dashboard')" class="brand-lockup" aria-label="Go Backend — на главную">
         <GoWordmark decorative descriptor="BACKEND" size="compact" />
         <div class="brand-copy">
           <p class="brand-kicker">УЧЕБНАЯ СИСТЕМА // 01</p>
@@ -48,7 +41,7 @@ const currentSection = computed(
       </RouterLink>
 
       <div class="system-readout" aria-label="Состояние сессии">
-        <span class="status-light" aria-hidden="true"></span>
+        <StatusLight />
         <span>{{ displayName }}</span>
         <span class="readout-divider" aria-hidden="true"></span>
         <span>{{ auth.hasRole('admin') ? 'ADMIN' : 'STUDENT' }}</span>
@@ -60,8 +53,13 @@ const currentSection = computed(
       <nav class="primary-nav" aria-label="Основная навигация">
         <div class="nav-model" aria-hidden="true">PLATFORM / 01</div>
         <div class="primary-links">
-          <RouterLink v-for="link in primaryLinks" :key="link.to" :to="link.to" class="primary-link">
-            <span class="nav-glyph" aria-hidden="true">{{ link.glyph }}</span>
+          <RouterLink
+            v-for="link in primaryLinks"
+            :key="link.route"
+            :to="routeLocation(link.route)"
+            class="primary-link"
+          >
+            <ChromeIcon class="nav-glyph" :name="link.icon" size="xs" />
             {{ link.label }}
           </RouterLink>
         </div>
@@ -70,16 +68,24 @@ const currentSection = computed(
       <nav class="secondary-nav" aria-label="Дополнительная навигация">
         <span class="secondary-title">{{ currentSection }}</span>
         <div class="secondary-links">
-          <RouterLink v-for="link in secondaryLinks" :key="link.label" :to="link.to">
+          <RouterLink
+            v-for="link in secondaryNavigation"
+            :key="link.label"
+            :to="routeLocation(link.route)"
+          >
             {{ link.label }}
           </RouterLink>
         </div>
       </nav>
 
       <div class="utility-rail" aria-label="Быстрые разделы">
-        <RouterLink to="/course">КАРТА КУРСА</RouterLink>
-        <RouterLink to="/course/lessons/prototype">CODE LAB</RouterLink>
-        <RouterLink to="/projects">PROJECT FILES</RouterLink>
+        <RouterLink
+          v-for="link in utilityNavigation"
+          :key="link.label"
+          :to="routeLocation(link.route)"
+        >
+          {{ link.label }}
+        </RouterLink>
       </div>
 
       <main id="main-content" class="main-stage" tabindex="-1">
@@ -105,7 +111,7 @@ const currentSection = computed(
         </div>
         <div class="footer-status">
           <span>API</span>
-          <span class="status-light" aria-hidden="true"></span>
+          <StatusLight />
           <span>Foundation v0.2</span>
         </div>
       </footer>

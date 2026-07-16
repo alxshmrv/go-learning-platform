@@ -25,7 +25,7 @@
 
 В репозитории реализован следующий срез:
 
-- `frontend/` — защищённая Vue SPA с Keycloak PKCE, role guard, real profile/avatar queries, wide PC shell, lazy Monaco, Vitest и Playwright;
+- `frontend/` — защищённая Vue SPA с Keycloak PKCE, role guard, real profile/avatar queries, wide PC shell, lazy Monaco, Vitest diagnostic coverage и Playwright/axe;
 - `backend/` — Go API с OIDC/JWT boundary, profile/admin endpoints, pgx/sqlc persistence, S3 adapter, readiness и отдельным `cmd/migrate`;
 - `docker-compose.yml` — PostgreSQL, migrator, Keycloak + local bootstrap, MinIO + bucket bootstrap, API и frontend с health/dependency graph;
 - `docker-compose.production.yml` — required secrets, optimized Keycloak, disabled demo-user bootstrap и hardening для существующих services;
@@ -124,7 +124,15 @@ Identity/profile и shell являются завершённым Stage 1. Dashb
 - Keyboard navigation, visible focus, semantic states, visual regression и WCAG 2.2 AA обязательны.
 - Monaco загружай lazy и освобождай models/workers после ухода со страницы.
 - Monaco оборачивай в project chrome/inset shell; syntax colors могут быть отдельными только ради читаемости.
-- Server state держи в TanStack Query; Pinia не используй как второй server cache.
+- Server state держи в TanStack Query. Pinia сейчас не установлен; не добавляй его без отдельного реального shared client-state contract и обновления `ARCHITECTURE.md`, никогда не используй как второй server cache.
+- Соблюдай frontend ownership: `main.ts` собирает приложение; `app` владеет auth/router/navigation policy; `pages/layouts` только композируют; `features` владеют product API/state/components; `shared` не знает о верхних слоях.
+- Endpoint paths, DTO, query keys и cache policy держи в `features/<feature>/api.ts`; production pages/layouts не обращаются к `shared/api/client` напрямую. Новую устойчивую dependency boundary по возможности закрепляй ESLint/test/CI, а не только текстом.
+- Внутреннюю навигацию строй через typed named-route catalog из `app`, не размножай literal paths по components.
+- Перед новым console chrome element проверь `shared/ui`, `styles/primitives.css` и `styles/tokens.css`. При втором реальном использовании одной семантики расширь существующий typed primitive или вынеси новый; не копируй DOM/CSS по страницам.
+- `shared/ui` primitive владеет typed variants, DOM/SVG, semantic/ARIA behavior и common styles в `primitives.css` либо scoped style; consumer владеет данными, composition и placement. Не переопределяй внутренности primitive из page CSS — расширь его публичный contract.
+- Обнаружив один локальный дубль общего элемента, выполни repo-wide `rg` audit semantic/visual equivalents, переведи все актуальные consumers и удали старые markup/styles в той же итерации.
+- Стрелки, статусные индикаторы и chrome icons выводи общими SVG-компонентами, а не Unicode/font glyphs. Повторяющемуся raw color сначала назначь semantic token.
+- Не оборачивай уникальные page compositions и native controls в generic components без общего behavior/accessibility contract: визуальное сходство само по себе не является причиной для абстракции.
 
 ## Content rules
 
@@ -198,6 +206,16 @@ go test -race ./...
 go vet ./...
 go tool staticcheck ./...
 go tool govulncheck ./...
+```
+
+Frontend gates запускаются из `frontend/`:
+
+```text
+npm run typecheck
+npm run lint
+npm run test:coverage
+npm run build
+npm run test:e2e
 ```
 
 После `go fmt ./...` рабочее дерево не должно меняться. `-race` допускается выполнять отдельным CI job, но он обязателен перед релизом. Не объявляй backend готовым при расхождении `sqlc` generated code или неприменимых migrations.

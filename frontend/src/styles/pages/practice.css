@@ -1,16 +1,4 @@
 /* Lesson and code practice */
-.lesson-header {
-  min-height: 112px;
-  background:
-    linear-gradient(90deg, rgb(61 79 151 / 15%) 1px, transparent 1px) 0 0 / 14px 14px,
-    linear-gradient(rgb(61 79 151 / 15%) 1px, transparent 1px) 0 0 / 14px 14px,
-    var(--ice);
-}
-
-.lesson-header h1 {
-  font-size: 29px;
-}
-
 .lesson-version {
   display: grid;
   min-width: 88px;
@@ -20,8 +8,8 @@
   color: var(--surface);
   background: var(--chrome-indigo);
   border-top: 2px solid var(--canvas-soft);
-  border-right: 2px solid #27366d;
-  border-bottom: 4px solid #27366d;
+  border-right: 2px solid var(--chrome-shadow);
+  border-bottom: 4px solid var(--chrome-shadow);
   border-left: 2px solid var(--periwinkle);
 }
 
@@ -68,12 +56,12 @@
   font-family: "Arial Black", Arial, sans-serif;
   background: var(--chrome-indigo);
   border-top: 2px solid var(--ice);
-  border-bottom: 3px solid #27366d;
+  border-bottom: 3px solid var(--chrome-shadow);
 }
 
 .lesson-placeholder p {
   margin: 0;
-  color: #454b5b;
+  color: var(--body-muted);
 }
 
 .practice-console {
@@ -99,7 +87,7 @@
     radial-gradient(circle, rgb(255 255 255 / 8%) 1px, transparent 1.4px) 0 0 / 5px 5px,
     var(--carbon);
   border-top: 1px solid #5a6174;
-  border-bottom: 3px solid #11131a;
+  border-bottom: 3px solid var(--carbon-deep);
 }
 
 .practice-index {
@@ -128,7 +116,7 @@
   font-weight: 800;
   letter-spacing: 0.6px;
   background: var(--amber);
-  border-top: 1px solid #ffe0a0;
+  border-top: 1px solid var(--amber-highlight);
   border-bottom: 2px solid var(--nav-gold);
 }
 
@@ -148,14 +136,14 @@
 
 .task-brief p {
   margin: 0;
-  color: #454b5b;
+  color: var(--body-muted);
   font-size: 10px;
 }
 
 .editor-chassis {
   margin: 9px;
-  background: #151820;
-  border-top: 3px solid #101117;
+  background: var(--carbon-inset);
+  border-top: 3px solid var(--carbon-bottom);
   border-right: 2px solid #929ab0;
   border-bottom: 3px solid var(--ice);
   border-left: 3px solid #2a3150;
@@ -168,7 +156,7 @@
   justify-content: space-between;
   gap: 8px;
   background: var(--carbon);
-  border-bottom: 2px solid #11131a;
+  border-bottom: 2px solid var(--carbon-deep);
 }
 
 .file-tabs button {
@@ -181,7 +169,7 @@
   background: var(--chrome-indigo);
   border: 0;
   border-top: 2px solid var(--periwinkle);
-  border-right: 2px solid #27366d;
+  border-right: 2px solid var(--chrome-shadow);
 }
 
 .editor-state {
@@ -193,14 +181,6 @@
   font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.6px;
-}
-
-.editor-state i {
-  width: 7px;
-  height: 7px;
-  background: var(--ice);
-  border: 1px solid var(--surface);
-  border-radius: 9999px;
 }
 
 .monaco-host {
@@ -259,7 +239,7 @@
   font-weight: 800;
   letter-spacing: 0.7px;
   background: var(--chrome-indigo);
-  border-bottom: 2px solid #27366d;
+  border-bottom: 2px solid var(--chrome-shadow);
 }
 
 .output-console__title span:last-child {
@@ -297,7 +277,7 @@
   font-size: 9px;
   font-weight: 700;
   background: rgb(122 138 186 / 13%);
-  border-bottom: 1px solid #11131a;
+  border-bottom: 1px solid var(--carbon-deep);
 }
 
 .lesson-outline li span {
@@ -306,7 +286,7 @@
   height: 26px;
   place-items: center;
   color: var(--canvas-soft);
-  background: #151820;
+  background: var(--carbon-inset);
   border: 1px solid #4f5668;
 }
 
@@ -318,7 +298,7 @@
 .lesson-outline li.is-current span {
   color: var(--carbon);
   background: var(--amber);
-  border-color: #ffe0a0;
+  border-color: var(--amber-highlight);
 }
 
 @media (prefers-reduced-motion: reduce) {

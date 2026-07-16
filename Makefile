@@ -21,7 +21,7 @@ build:
 
 test:
 	cd backend && go test ./...
-	cd frontend && npm test
+	cd frontend && npm run test:coverage
 
 test-integration:
 	cd backend && go test -tags=integration ./...

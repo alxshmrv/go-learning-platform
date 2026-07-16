@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { defineComponent } from 'vue'
 
 import { authKey, type AuthClient } from '@/app/auth'
+import { platformRoutes } from '@/app/navigation'
 import { apiKey, type APIClient } from '@/shared/api/client'
 
 import AppShell from './AppShell.vue'
@@ -30,12 +31,12 @@ async function mountShell(initialRoute = '/') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', component: EmptyPage },
-      { path: '/course', component: EmptyPage },
-      { path: '/course/lessons/prototype', component: EmptyPage },
-      { path: '/projects', component: EmptyPage },
-      { path: '/profile', component: EmptyPage },
-      { path: '/admin', component: EmptyPage },
+      { ...platformRoutes.dashboard, component: EmptyPage },
+      { ...platformRoutes.course, component: EmptyPage },
+      { ...platformRoutes.lessonPrototype, component: EmptyPage },
+      { ...platformRoutes.projects, component: EmptyPage },
+      { ...platformRoutes.profile, component: EmptyPage },
+      { ...platformRoutes.admin, component: EmptyPage },
     ],
   })
   await router.push(initialRoute)

@@ -133,6 +133,8 @@
 - Выносить сложные pure transformations из component methods в обычные TypeScript functions.
 - Оборачивать Monaco lifecycle в узкий adapter/component boundary; освобождение editor, models и workers должно быть наблюдаемым.
 - Использовать semantic HTML и accessible names: это одновременно улучшает продукт и создаёт устойчивый test contract.
+- Поддерживать dependency ownership из `ARCHITECTURE.md`: ESLint запрещает imports верхних слоёв из `shared`, зависимости features от pages/layouts и прямой доступ production pages/layouts к низкоуровневому API client; route catalog и shared primitive contracts защищаются focused tests.
+- Общие chrome primitives должны иметь typed props/variants и focused component test на semantic output; страницы проверяют использование контракта, а не копируют его реализацию в каждом suite.
 
 ## 6. Правила Go tests
 
@@ -278,7 +280,7 @@ Target должен быть быстрым, deterministic, bounded по пам�
 - MSW — предпочтительная network boundary для API scenarios после добавления harness.
 - TanStack Vue Query — отдельный `QueryClient` на каждый test.
 - Playwright — критические full-stack journeys, visual regression и browser-level accessibility.
-- `@axe-core/playwright` — автоматизированная accessibility-проверка после добавления dependency; она дополняет, а не заменяет ручную проверку.
+- `@axe-core/playwright` — автоматизированная accessibility-проверка ключевых Stage 1 страниц; она дополняет, а не заменяет ручную проверку.
 
 Не добавлять Jest, Cypress или Selenium параллельно существующему stack без отдельного архитектурного решения.
 
@@ -312,6 +314,8 @@ Target должен быть быстрым, deterministic, bounded по пам�
 Не обращаться к внутренним refs/methods через `wrapper.vm`, если они не являются осознанным white-box contract. Не привязываться к Tailwind classes или DOM nesting. Предпочитать semantic elements, labels, roles и visible text; `data-testid` использовать как явный стабильный контракт, когда семантического locator недостаточно.
 
 По умолчанию использовать `mount`. `shallowMount` допустим, когда дочерние компоненты являются дорогой и уже независимо проверенной границей, а их поведение не нужно текущему контракту.
+
+Для нового или расширенного `shared/ui` primitive focused test фиксирует доступную семантику, props/variants и observable states. Не проверять одну и ту же SVG path или внутреннюю DOM-вложенность во всех consumers. Изменение общего chrome primitive дополнительно требует просмотра затронутых representative visual baselines; screenshot обновляется только после проверки diff.
 
 ### 7.4 Async behavior
 
@@ -526,7 +530,7 @@ Coverage — диагностический сигнал, а не доказат
 - при исправлении бага требовать покрытие конкретного механизма независимо от общего процента;
 - после Stage 2 принять отдельное решение о non-regression threshold для handwritten packages/files.
 
-Frontend coverage пока не является фактическим CI gate: прежде нужно добавить `@vitest/coverage-v8`, рабочий script и осмысленные `include/exclude`. До появления этих изменений нельзя документировать coverage-команду как рабочую.
+Frontend coverage собирается командой `npm run test:coverage` через `@vitest/coverage-v8` для handwritten `src` files. CI сохраняет text, HTML и JSON summary как диагностические evidence; percentage threshold до решения после Stage 2 отсутствует.
 
 ## 13. CI и локальная cadence
 
@@ -583,11 +587,12 @@ Frontend:
 npm run typecheck
 npm run lint
 npm test
+npm run test:coverage
 npm run build
 npm run test:e2e
 ```
 
-После `go fmt ./...` и `go tool sqlc generate` repository diff должен содержать только осознанные изменения. Integration и E2E tests обязаны ждать readiness condition, а не фиксированное время.
+После `go fmt ./...` и `go tool sqlc generate` repository diff должен содержать только осознанные изменения. Integration и E2E tests обязаны ждать readiness condition, а не фиксированное время. Frontend CI сохраняет coverage, Playwright report/test-results и Compose logs при E2E failure, чтобы retry не скрывал первичную причину.
 
 ## 14. Stage-specific обязательства
 

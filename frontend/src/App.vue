@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAuth } from '@/app/auth'
 import AppShell from '@/layouts/AppShell.vue'
+import SignalButton from '@/shared/ui/SignalButton.vue'
 
 const auth = useAuth()
 </script>
@@ -12,7 +13,7 @@ const auth = useAuth()
       <p class="eyebrow">SESSION CONTROL // ERROR</p>
       <h1>Не удалось открыть платформу</h1>
       <p>{{ auth.state.error || 'Проверяем защищённую сессию…' }}</p>
-      <button type="button" @click="auth.login">Повторить вход</button>
+      <SignalButton label="Повторить вход" type="button" @click="auth.login" />
     </div>
   </main>
 </template>

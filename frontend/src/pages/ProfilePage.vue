@@ -7,17 +7,17 @@ import {
   type UserProfile,
   useDeleteAvatar,
   useProfile,
+  useProfileAvatar,
   useUpdateProfile,
   useUploadAvatar,
 } from '@/features/profile/api'
-import { useAPI } from '@/shared/api/client'
 import BevelPanel from '@/shared/ui/BevelPanel.vue'
 import PanelHeader from '@/shared/ui/PanelHeader.vue'
 import SignalButton from '@/shared/ui/SignalButton.vue'
 
 const auth = useAuth()
-const api = useAPI()
 const profile = useProfile()
+const profileAvatar = useProfileAvatar()
 const updateProfile = useUpdateProfile()
 const uploadAvatar = useUploadAvatar()
 const deleteAvatar = useDeleteAvatar()
@@ -49,7 +49,7 @@ async function loadAvatar() {
   releaseAvatarURL()
   if (!profile.data.value?.hasAvatar) return
   try {
-    avatarURL.value = URL.createObjectURL(await api.blob('/api/v1/profile/avatar'))
+    avatarURL.value = URL.createObjectURL(await profileAvatar.download())
   } catch {
     feedback.value = 'Аватар временно недоступен.'
   }
@@ -139,7 +139,7 @@ onBeforeUnmount(releaseAvatarURL)
 <template>
   <div class="content-page profile-layout">
     <BevelPanel tone="light">
-      <PanelHeader label="Профиль" icon="●" :meta="profile.isPending.value ? 'Загрузка' : 'UserProfile'" />
+      <PanelHeader label="Профиль" icon="profile" :meta="profile.isPending.value ? 'Загрузка' : 'UserProfile'" />
       <div class="profile-card">
         <div class="avatar-slot">
           <img v-if="avatarURL" :src="avatarURL" alt="Аватар пользователя" />
@@ -196,7 +196,7 @@ onBeforeUnmount(releaseAvatarURL)
     </BevelPanel>
 
     <BevelPanel tone="carbon">
-      <PanelHeader label="Доступ" icon="◆" />
+      <PanelHeader label="Доступ" icon="admin" />
       <dl class="access-list">
         <div><dt>ROLE</dt><dd>{{ auth.state.roles.join(' / ') }}</dd></div>
         <div><dt>AUTH</dt><dd>OIDC + PKCE</dd></div>

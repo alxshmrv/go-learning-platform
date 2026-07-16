@@ -31,4 +31,62 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ['src/shared/**/*.{ts,vue}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/app/**', '@/features/**', '@/layouts/**', '@/pages/**'],
+              message: 'shared is the lowest frontend layer and cannot depend on upper layers.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/features/**/*.{ts,vue}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '@/layouts/**',
+                '@/pages/**',
+                '../layouts/**',
+                '../pages/**',
+                '../../layouts/**',
+                '../../pages/**',
+                '../../../layouts/**',
+                '../../../pages/**',
+              ],
+              message: 'Feature code cannot depend on route compositions or layouts.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/pages/**/*.{ts,vue}', 'src/layouts/**/*.{ts,vue}'],
+    ignores: ['src/pages/**/*.test.ts', 'src/layouts/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/shared/api/**', '../shared/api/**', '../../shared/api/**'],
+              message: 'Pages and layouts consume feature APIs; endpoint ownership belongs in features.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 )

@@ -2,9 +2,16 @@
 import { RouterLink } from 'vue-router'
 
 import gopherDashboard from '@/assets/brand/gopher-dashboard.png'
+import { routeLocation, type PlatformRoute } from '@/app/navigation'
 import BevelPanel from '@/shared/ui/BevelPanel.vue'
+import ChromeIcon from '@/shared/ui/ChromeIcon.vue'
+import type { ChromeIconName } from '@/shared/ui/chrome-icons'
+import ForwardCue from '@/shared/ui/ForwardCue.vue'
 import GoWordmark from '@/shared/ui/GoWordmark.vue'
 import PanelHeader from '@/shared/ui/PanelHeader.vue'
+import SignalLink from '@/shared/ui/SignalLink.vue'
+import StatusLight from '@/shared/ui/StatusLight.vue'
+import UtilityNotice from '@/shared/ui/UtilityNotice.vue'
 
 const modules = [
   { code: '01', label: 'Основы', go: true, state: 'Каркас раздела', progress: 0 },
@@ -16,6 +23,16 @@ const systems = [
   { label: 'Маршрут', value: '0 уроков', state: 'ready' },
   { label: 'Практика', value: 'Runner off', state: 'idle' },
   { label: 'Проекты', value: '0 снимков', state: 'ready' },
+] as const
+
+const quickLinks: Array<{
+  route: PlatformRoute
+  icon: ChromeIconName
+  label: string
+  detail: string
+}> = [
+  { route: 'lessonPrototype', icon: 'practice', label: 'CODE LAB', detail: 'Осмотреть редактор' },
+  { route: 'projects', icon: 'projects', label: 'PROJECT FILES', detail: 'Открыть библиотеку' },
 ]
 </script>
 
@@ -31,10 +48,7 @@ const systems = [
           <GoWordmark decorative descriptor="BACKEND" size="display" stacked plate />
         </h1>
         <p class="hero-tagline">Путь от синтаксиса языка до production-сервисов.</p>
-        <RouterLink class="hero-action" to="/course">
-          Открыть маршрут
-          <span aria-hidden="true">›</span>
-        </RouterLink>
+        <SignalLink label="Открыть маршрут" :to="routeLocation('course')" kind="hero" />
       </div>
       <img class="hero-gopher" :src="gopherDashboard" alt="" aria-hidden="true" />
       <div class="hero-module" aria-label="Состояние курса">
@@ -46,7 +60,7 @@ const systems = [
 
     <div class="dashboard-main">
       <BevelPanel tone="light">
-        <PanelHeader label="Учебный маршрут" icon="≡" meta="0%" />
+        <PanelHeader label="Учебный маршрут" icon="course" meta="0%" />
         <div class="progress-console" aria-label="Общий прогресс курса: 0 процентов">
           <div class="progress-console__readout">
             <span>COURSE PROGRESS</span>
@@ -69,15 +83,15 @@ const systems = [
               <span>{{ module.state }}</span>
             </div>
             <span class="module-progress">{{ module.progress }}%</span>
-            <span class="arrow-chip" aria-hidden="true">›</span>
+            <ForwardCue surface="chip" size="sm" />
           </li>
         </ol>
       </BevelPanel>
 
       <BevelPanel tone="inset">
-        <PanelHeader label="Последняя активность" icon="⌁" meta="Сегодня" />
+        <PanelHeader label="Последняя активность" icon="activity" meta="Сегодня" />
         <div class="empty-module">
-          <div class="empty-module__glyph" aria-hidden="true">∷</div>
+          <div class="empty-module__glyph"><ChromeIcon name="activity" size="md" /></div>
           <div>
             <strong>Здесь появится история обучения</strong>
             <p>После наполнения платформа покажет продолжительность, попытки и завершённые уроки.</p>
@@ -88,25 +102,25 @@ const systems = [
 
     <aside class="dashboard-rail" aria-label="Боковая панель">
       <BevelPanel tone="carbon">
-        <PanelHeader label="Быстрый старт" icon="▶" />
-        <RouterLink class="command-link" to="/course/lessons/prototype">
-          <span class="command-link__icon" aria-hidden="true">&gt;_</span>
-          <span><strong>CODE LAB</strong><small>Осмотреть редактор</small></span>
-          <span aria-hidden="true">›</span>
-        </RouterLink>
-        <RouterLink class="command-link" to="/projects">
-          <span class="command-link__icon" aria-hidden="true">▦</span>
-          <span><strong>PROJECT FILES</strong><small>Открыть библиотеку</small></span>
-          <span aria-hidden="true">›</span>
+        <PanelHeader label="Быстрый старт" icon="play" />
+        <RouterLink
+          v-for="link in quickLinks"
+          :key="link.route"
+          class="command-link"
+          :to="routeLocation(link.route)"
+        >
+          <span class="command-link__icon"><ChromeIcon :name="link.icon" size="sm" /></span>
+          <span><strong>{{ link.label }}</strong><small>{{ link.detail }}</small></span>
+          <ForwardCue surface="round" size="xs" />
         </RouterLink>
       </BevelPanel>
 
       <BevelPanel tone="light">
-        <PanelHeader label="Состояние модулей" icon="◆" />
+        <PanelHeader label="Состояние модулей" icon="admin" />
         <dl class="system-list">
           <div v-for="system in systems" :key="system.label">
             <dt>
-              <span class="status-light" :class="`status-light--${system.state}`" aria-hidden="true"></span>
+              <StatusLight :tone="system.state" />
               {{ system.label }}
             </dt>
             <dd>{{ system.value }}</dd>
@@ -114,11 +128,9 @@ const systems = [
         </dl>
       </BevelPanel>
 
-      <BevelPanel tone="default" class="utility-card">
-        <span class="utility-tab">ПРОТОТИП</span>
-        <strong>Фундамент собран</strong>
-        <p>Сейчас можно оценить desktop shell и визуальную систему без фиктивного backend.</p>
-      </BevelPanel>
+      <UtilityNotice label="ПРОТОТИП" title="Фундамент собран">
+        Сейчас можно оценить desktop shell и визуальную систему без фиктивного backend.
+      </UtilityNotice>
     </aside>
   </div>
 </template>

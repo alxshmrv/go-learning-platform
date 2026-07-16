@@ -5,8 +5,11 @@ import gopherPractice from '@/assets/brand/gopher-practice.png'
 import MonacoCodeEditor from '@/features/practice/MonacoCodeEditor.vue'
 import BevelPanel from '@/shared/ui/BevelPanel.vue'
 import GoWordmark from '@/shared/ui/GoWordmark.vue'
+import PageTitlePlate from '@/shared/ui/PageTitlePlate.vue'
 import PanelHeader from '@/shared/ui/PanelHeader.vue'
 import SignalButton from '@/shared/ui/SignalButton.vue'
+import StatusLight from '@/shared/ui/StatusLight.vue'
+import UtilityNotice from '@/shared/ui/UtilityNotice.vue'
 
 const source = ref(`package main
 
@@ -25,23 +28,27 @@ function showRunnerBoundary() {
 
 <template>
   <div class="lesson-page">
-    <header class="lesson-header lesson-header--with-mascot">
-      <div>
-        <p class="breadcrumb">КУРС / ПРОТОТИП УРОКА / CODE LAB</p>
-        <h1>Поверхность практики</h1>
-        <p>Минимальный экран для проверки компоновки Monaco, задания и результата.</p>
-      </div>
-      <img class="page-mascot page-mascot--practice" :src="gopherPractice" alt="" aria-hidden="true" />
-      <div class="lesson-version">
-        <span>VERSION</span>
-        <strong>PREVIEW</strong>
-      </div>
-    </header>
+    <PageTitlePlate
+      eyebrow="КУРС / ПРОТОТИП УРОКА / CODE LAB"
+      title="Поверхность практики"
+      description="Минимальный экран для проверки компоновки Monaco, задания и результата."
+      :mascot-src="gopherPractice"
+      mascot-placement="practice"
+      tone="ice"
+      density="compact"
+    >
+      <template #aside>
+        <div class="lesson-version">
+          <span>VERSION</span>
+          <strong>PREVIEW</strong>
+        </div>
+      </template>
+    </PageTitlePlate>
 
     <div class="lesson-layout">
       <div class="lesson-content">
         <BevelPanel tone="light">
-          <PanelHeader label="Теоретический блок" icon="¶" meta="Placeholder" />
+          <PanelHeader label="Теоретический блок" icon="theory" meta="Placeholder" />
           <div class="lesson-placeholder">
             <span class="lesson-placeholder__index">01</span>
             <div>
@@ -73,7 +80,7 @@ function showRunnerBoundary() {
           <div class="editor-chassis">
             <div class="file-tabs" role="tablist" aria-label="Файлы задания">
               <button role="tab" aria-selected="true" type="button">main.go</button>
-              <span class="editor-state"><i aria-hidden="true"></i>LOCAL BUFFER</span>
+              <span class="editor-state"><StatusLight />LOCAL BUFFER</span>
             </div>
             <MonacoCodeEditor v-model="source" />
             <div class="editor-toolbar">
@@ -97,7 +104,7 @@ function showRunnerBoundary() {
 
       <aside class="lesson-rail" aria-label="Навигация по уроку">
         <BevelPanel tone="carbon">
-          <PanelHeader label="Структура" icon="≡" />
+          <PanelHeader label="Структура" icon="course" />
           <ol class="lesson-outline">
             <li class="is-current"><span>01</span>Теория</li>
             <li><span>02</span>Практика</li>
@@ -105,11 +112,9 @@ function showRunnerBoundary() {
           </ol>
         </BevelPanel>
 
-        <BevelPanel tone="default" class="lesson-note">
-          <span class="utility-tab">ВАЖНО</span>
-          <strong>Без ложной интеграции</strong>
-          <p>Frontend никогда не будет обращаться к Judge0 напрямую.</p>
-        </BevelPanel>
+        <UtilityNotice label="ВАЖНО" title="Без ложной интеграции">
+          Frontend никогда не будет обращаться к Judge0 напрямую.
+        </UtilityNotice>
       </aside>
     </div>
   </div>

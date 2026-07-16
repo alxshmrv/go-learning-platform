@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ForwardCue from './ForwardCue.vue'
+
 withDefaults(
   defineProps<{
     label: string
@@ -17,6 +19,6 @@ withDefaults(
 <template>
   <button class="signal-button" :class="`signal-button--${kind}`" :type="type" :disabled="disabled">
     <span>{{ label }}</span>
-    <span class="signal-button__arrow" aria-hidden="true">›</span>
+    <ForwardCue surface="segment" size="lg" :tone="disabled ? 'muted' : 'signal'" />
   </button>
 </template>

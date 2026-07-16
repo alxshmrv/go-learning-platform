@@ -2,6 +2,8 @@ import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { describe, expect, it } from 'vitest'
 
+import { platformRoutes } from '@/app/navigation'
+
 import DashboardPage from './DashboardPage.vue'
 
 describe('DashboardPage', () => {
@@ -9,10 +11,10 @@ describe('DashboardPage', () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: '/', component: DashboardPage },
-        { path: '/course', component: DashboardPage },
-        { path: '/course/lessons/prototype', component: DashboardPage },
-        { path: '/projects', component: DashboardPage },
+        { ...platformRoutes.dashboard, component: DashboardPage },
+        { ...platformRoutes.course, component: DashboardPage },
+        { ...platformRoutes.lessonPrototype, component: DashboardPage },
+        { ...platformRoutes.projects, component: DashboardPage },
       ],
     })
     await router.push('/')

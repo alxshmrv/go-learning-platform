@@ -1,7 +1,5 @@
 import { inject, type InjectionKey } from 'vue'
 
-import type { AuthClient } from '@/app/auth'
-
 export class APIError extends Error {
   constructor(
     readonly status: number,
@@ -13,20 +11,19 @@ export class APIError extends Error {
 
 export type APIClient = {
   json: <T>(path: string, init?: RequestInit) => Promise<T>
-  blob: (path: string) => Promise<Blob>
+  blob: (path: string, init?: RequestInit) => Promise<Blob>
 }
 
 export const apiKey: InjectionKey<APIClient> = Symbol('platform-api')
 
-export function createAPIClient(auth: AuthClient): APIClient {
+export function createAPIClient(accessToken: () => Promise<string>): APIClient {
   async function request(path: string, init: RequestInit = {}) {
-    const token = await auth.accessToken()
+    const token = await accessToken()
+    const headers = new Headers(init.headers)
+    headers.set('Authorization', `Bearer ${token}`)
     const response = await fetch(path, {
       ...init,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...init.headers,
-      },
+      headers,
     })
     if (!response.ok) {
       let message = `API request failed with status ${response.status}`
@@ -46,7 +43,7 @@ export function createAPIClient(auth: AuthClient): APIClient {
       const response = await request(path, init)
       return (await response.json()) as T
     },
-    blob: async (path: string) => (await request(path)).blob(),
+    blob: async (path: string, init?: RequestInit) => (await request(path, init)).blob(),
   }
 }
 

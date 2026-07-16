@@ -2,53 +2,48 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import DashboardPage from '@/pages/DashboardPage.vue'
 
+import { platformRoutes } from './navigation'
+
 export function createPlatformRouter() {
   const router = createRouter({
     history: createWebHistory(),
     scrollBehavior: () => ({ top: 0 }),
     routes: [
-    {
-      path: '/',
-      name: 'dashboard',
-      component: DashboardPage,
-      meta: { title: 'Главная' },
-    },
-    {
-      path: '/course',
-      name: 'course',
-      component: () => import('@/pages/CoursePage.vue'),
-      meta: { title: 'Курс' },
-    },
-    {
-      path: '/course/lessons/prototype',
-      name: 'lesson-prototype',
-      component: () => import('@/pages/LessonPrototypePage.vue'),
-      meta: { title: 'Практика' },
-    },
-    {
-      path: '/projects',
-      name: 'projects',
-      component: () => import('@/pages/ProjectsPage.vue'),
-      meta: { title: 'Проекты' },
-    },
-    {
-      path: '/profile',
-      name: 'profile',
-      component: () => import('@/pages/ProfilePage.vue'),
-      meta: { title: 'Профиль' },
-    },
-    {
-      path: '/admin',
-      name: 'admin',
-      component: () => import('@/pages/AdminPage.vue'),
-      meta: { title: 'Админ', admin: true },
-    },
-    {
-      path: '/:pathMatch(.*)*',
-      name: 'not-found',
-      component: () => import('@/pages/NotFoundPage.vue'),
-      meta: { title: 'Не найдено' },
-    },
+      {
+        ...platformRoutes.dashboard,
+        component: DashboardPage,
+        meta: { title: platformRoutes.dashboard.title },
+      },
+      {
+        ...platformRoutes.course,
+        component: () => import('@/pages/CoursePage.vue'),
+        meta: { title: platformRoutes.course.title },
+      },
+      {
+        ...platformRoutes.lessonPrototype,
+        component: () => import('@/pages/LessonPrototypePage.vue'),
+        meta: { title: platformRoutes.lessonPrototype.title },
+      },
+      {
+        ...platformRoutes.projects,
+        component: () => import('@/pages/ProjectsPage.vue'),
+        meta: { title: platformRoutes.projects.title },
+      },
+      {
+        ...platformRoutes.profile,
+        component: () => import('@/pages/ProfilePage.vue'),
+        meta: { title: platformRoutes.profile.title },
+      },
+      {
+        ...platformRoutes.admin,
+        component: () => import('@/pages/AdminPage.vue'),
+        meta: { title: platformRoutes.admin.title, admin: true },
+      },
+      {
+        ...platformRoutes.notFound,
+        component: () => import('@/pages/NotFoundPage.vue'),
+        meta: { title: platformRoutes.notFound.title },
+      },
     ],
   })
 

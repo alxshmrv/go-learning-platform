@@ -34,10 +34,12 @@
 - Единый PC Web shell по `DESIGN.md`: ширина viewport минус 64px, минимальная shell width 880px, mobile layout отсутствует.
 - Языковой brand layer использует официальный Aqua Go wordmark с отдельным `BACKEND` descriptor; старый самодельный `G>` mark удалён.
 - Восемь оптимизированных page-specific gopher poses встроены в masthead, dashboard, course, practice, projects, profile, admin и 404; изображения занимают около 554 KB вместо 2.16 MB, остаются декоративными, а footer содержит Renee French / CC BY 4.0 attribution и explicit unofficial-project notice.
-- CSS разделён на tokens, base, shell, primitives и page-level modules без изменения визуальной системы.
+- CSS разделён на tokens, base, shell, primitives и page-level modules без изменения визуальной системы; common styles shared components принадлежат `primitives.css`/scoped component style, а page modules — composition и уникальным surfaces.
+- Повторяемый console chrome вынесен в typed `shared/ui` primitives: единые SVG `ForwardCue`/`ChromeIcon`, title plates, signal links, status lights и utility notices. Unicode/font glyphs и дублированная разметка этих контрактов удалены из pages/layout.
+- Frontend dependency ownership закреплён ESLint для alias и relative paths: `shared` не зависит от верхних слоёв, features не зависят от pages/layouts, route compositions получают данные через feature APIs и не импортируют transport напрямую; typed named-route catalog остаётся единственным источником внутренних paths/navigation metadata.
 - Lazy Monaco Go editor остаётся безопасной UI-поверхностью: Run не исполняет код, Format disabled; библиотека вынесена в отдельный стабильный `monaco-editor` vendor chunk.
 - Admin status surface показывает только реально проверяемые session policy и aggregate API dependencies; Judge0 честно обозначен как not connected.
-- Vitest и 6 Playwright scenarios проверяют PKCE login, роли, профиль/avatar, wide layout, navigation и visual baselines.
+- 49 Vitest tests проверяют auth refresh/failure, route policy, API error/cancellation contracts, профиль/avatar draft semantics, shell и shared chrome; 7 изолированных Playwright scenarios проверяют реальный PKCE, роли, профиль/avatar, wide layout, navigation, keyboard skip-link, axe и visual baselines.
 
 ### Backend и data
 
@@ -46,11 +48,11 @@
 - `cmd/migrate` применяет embedded SQL migrations через goose; `sqlc` генерирует `internal/dbsql` из reviewable SQL.
 - PostgreSQL хранит `user_profiles`, привязанные к immutable Keycloak `sub`; Keycloak использует отдельную database на том же PostgreSQL service. Bootstrap, migrations, API runtime и Keycloak используют разные роли; `platform_app` не является superuser, не имеет schema DDL и не может подключиться к identity database.
 - `GET/PUT /api/v1/profile`, `GET/PUT/DELETE /api/v1/profile/avatar` и `GET /api/v1/admin/session` защищены bearer JWT.
-- OIDC boundary фиксирует issuer, audience и RS256; API независимо проверяет realm roles `student`/`admin`.
+- OIDC boundary фиксирует issuer, audience и RS256; controlled issuer/JWKS contracts проверяют claims mapping, wrong issuer/audience, expiry, missing subject и discovery cancellation. API независимо проверяет realm roles `student`/`admin`.
 - Avatar ограничен 2 MiB, допускает PNG/JPEG/WebP, проверяет фактический media type и хранится в private S3-compatible bucket. Metadata меняется атомарным swap/clear в PostgreSQL, а идемпотентный post-commit object cleanup ограничен отдельным deadline и логирует неуспех без ложного rollback уже сохранённого профиля.
 - `GET /api/v1/profile` после provisioning остаётся чистым чтением и не создаёт новую PostgreSQL row version.
 - Public `GET /health/live`; readiness проверяет PostgreSQL и object storage параллельно под единым deadline.
-- Problem Details, body limits, strict JSON, request ID, panic recovery, timeouts и graceful shutdown. Единый HTTP boundary пишет один structured record со status/response bytes; 5xx дополнительно содержит route, request ID и исходную cause.
+- Problem Details, body limits, strict JSON, request ID, panic recovery, timeouts и graceful shutdown. Lifecycle tests доказывают drain активного request до отмены base context и forced cancellation после deadline. Единый HTTP boundary пишет один structured record со status/response bytes; 5xx дополнительно содержит route, request ID и исходную cause.
 
 ### Containers и DX
 
@@ -95,6 +97,7 @@ go tool govulncheck ./...
 npm run typecheck
 npm run lint
 npm test
+npm run test:coverage
 npm run build
 npm run test:e2e
 npm audit

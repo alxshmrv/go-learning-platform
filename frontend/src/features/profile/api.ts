@@ -20,6 +20,13 @@ export function useProfile() {
   })
 }
 
+export function useProfileAvatar() {
+  const api = useAPI()
+  return {
+    download: () => api.blob('/api/v1/profile/avatar'),
+  }
+}
+
 export function useUpdateProfile() {
   const api = useAPI()
   const queryClient = useQueryClient()

@@ -95,11 +95,26 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 		MaxHeaderBytes:    1 << 20,
 		BaseContext:       func(net.Listener) context.Context { return requestBaseCtx },
 	}
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", server.Addr, err)
+	}
 
+	return serveHTTP(rootCtx, logger, server, listener, cancelRequests, shutdownTimeout)
+}
+
+func serveHTTP(
+	rootCtx context.Context,
+	logger *slog.Logger,
+	server *http.Server,
+	listener net.Listener,
+	cancelRequests context.CancelFunc,
+	gracefulTimeout time.Duration,
+) error {
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("api started", "address", cfg.HTTPAddr)
-		if serveErr := server.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+		logger.Info("api started", "address", listener.Addr().String())
+		if serveErr := server.Serve(listener); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			errCh <- fmt.Errorf("serving http: %w", serveErr)
 		}
 		close(errCh)
@@ -112,7 +127,7 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 	case <-rootCtx.Done():
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), gracefulTimeout)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		cancelRequests()

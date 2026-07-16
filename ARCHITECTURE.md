@@ -10,6 +10,14 @@
 4. Сохранить возможность публичной регистрации и монетизации позднее.
 5. Повторить сильные инженерные практики Trenero без переноса его текущей сложности.
 
+### Операционные принципы
+
+- У каждого устойчивого контракта один владелец: product behavior, route metadata, endpoint/DTO/query policy, shared UI primitive, design token, SQL query и external adapter не дублируются по consumers.
+- Переиспользование определяется общей семантикой, состояниями и accessibility contract. Визуальное сходство без общего поведения не является основанием для abstraction; второй реальный consumer одинакового контракта является сигналом расширить или извлечь общий owner.
+- Фактическая и целевая архитектура разделяются явно. Текущие деревья описывают существующий код, будущие modules/directories создаются только вместе с реализацией и не имитируют готовность stage.
+- Архитектурная граница по возможности имеет executable fitness check: compiler/import rule, ESLint, focused contract test, generated clean-diff, integration check или CI gate. Prose-only правило допустимо, когда автоматическая проверка дала бы больше ложных ограничений, чем пользы.
+- Извлечение общего контракта завершается repository-wide поиском и миграцией всех актуальных equivalents. Старую локальную разметку, стили и aliases удаляют в той же итерации; параллельные способы не оставляют «для совместимости» без реального контракта.
+
 ## 2. Принятый стек
 
 | Область                  | Решение                                                             |
@@ -22,15 +30,15 @@
 | Миграции                 | Версионируемые SQL migrations через `goose`                         |
 | Frontend                 | Vue 3 + TypeScript + Vite                                           |
 | Серверный state frontend | TanStack Vue Query                                                  |
-| Локальный UI state       | Pinia только для действительно глобального клиентского состояния    |
-| UI                       | Tailwind CSS, собственные компоненты и доступные primitives         |
+| Локальный UI state       | Vue reactive/local state и app-level injection; Pinia пока не нужен |
+| UI                       | Tailwind v4 tooling, project CSS tokens и typed `shared/ui`          |
 | Code editor              | Monaco Editor                                                       |
 | Auth                     | Keycloak + `coreos/go-oidc/v3`, OIDC/JWT, Authorization Code + PKCE |
 | Object storage           | MinIO/S3 через AWS SDK for Go v2                                    |
 | Code execution           | Self-hosted Judge0 через внутренний `coderunner` adapter            |
 | Containers               | Docker Compose локально и на первой production-инсталляции          |
 | Backend tests            | `testing`, `httptest`, Testcontainers for Go, fuzzing               |
-| Frontend/E2E tests       | Vitest, Testing Library, Playwright                                 |
+| Frontend/E2E tests       | Vitest, Vue Test Utils, Playwright, axe, coverage-v8                |
 
 ### Почему основной backend — Go
 
@@ -201,26 +209,61 @@ ProjectAnnotation
 
 ```text
 frontend/src/
-├── app/                 # bootstrap, router, providers
-├── layouts/             # student/admin layouts
-├── pages/               # route components
+├── main.ts              # composition root: auth, API, router, QueryClient
+├── App.vue              # session boundary и root shell selection
+├── app/                 # auth policy, typed route catalog и router
+├── assets/brand/        # project-owned brand/mascot assets
+├── layouts/             # application shell composition
+├── pages/               # route-level compositions
 ├── features/
-│   ├── auth/
-│   ├── course/
-│   ├── lesson/
-│   ├── practice/
-│   ├── progress/
-│   ├── comments/
-│   ├── projects/
-│   ├── profile/
-│   └── admin/
+│   ├── admin/           # admin API/query policy
+│   ├── practice/        # Monaco boundary текущего prototype slice
+│   └── profile/         # profile/avatar API/query policy
 ├── shared/
-│   ├── api/
-│   ├── lib/
-│   ├── types/
-│   └── ui/
-└── test/
+│   ├── api/             # authenticated transport boundary
+│   └── ui/              # typed reusable UI contracts
+├── styles/
+│   ├── tokens.css
+│   ├── base.css
+│   ├── shell.css
+│   ├── primitives.css
+│   └── pages/
+└── test/                # shared Vitest setup
 ```
+
+Future `course`, `lesson`, `progress`, `comments` и `projects` feature directories появляются только вместе с соответствующей Stage 2–5 реализацией. Фактический срез и prototype limitations остаются в [`STATUS.md`](./STATUS.md).
+
+### Dependency ownership
+
+- `main.ts` является единственным composition root frontend: создаёт auth adapter, API client, router и отдельный `QueryClient`, затем предоставляет их приложению.
+- `App.vue` и `app/router.ts` выполняют только root/session/route composition. `app/auth.ts` и `app/navigation.ts` владеют cross-application auth и navigation contracts, но не feature data access.
+- `pages` и `layouts` собирают UI из app contracts, feature APIs/components и `shared/ui`; они не владеют endpoint paths, query keys или transport mapping.
+- `features/<feature>` владеет feature DTO, endpoint paths, query keys, cache/mutation policy и feature-specific components. Feature layer не импортирует `pages` или `layouts`.
+- `shared` — нижний слой: generic transport, UI и utilities без product-feature knowledge. Он не импортирует `app`, `features`, `layouts` или `pages`.
+
+ESLint автоматически запрещает верхнеуровневые imports из `shared`, зависимости `features` от `pages/layouts` и прямой доступ production `pages/layouts` к `shared/api/client`, включая relative-import обходы. Typed navigation tests связывают route catalog с router records. Новая стабильная dependency boundary получает lint/test guard, если его можно выразить без запрета допустимого composition wiring.
+
+### UI ownership и переиспользование
+
+- Feature-specific component остаётся в `features/<feature>`. В `shared/ui` попадает только generic contract с минимум двумя реальными consumers либо фундаментальный design-system primitive.
+- `shared/ui` владеет typed props/slots/emits, общей DOM/SVG-разметкой, semantic/ARIA behavior, states и common styles. Consumer владеет данными, page composition и размещением; новый повторяемый state оформляется typed variant, а не копией markup/CSS или переопределением внутренних selectors со страницы.
+- Common primitive styles живут в `styles/primitives.css` либо scoped style самого компонента. `styles/pages/*` содержит layout и действительно уникальную page composition, но не базовую реализацию shared component.
+- `shared/ui` содержит типизированные контракты, которые уже повторяются: beveled panels, panel headers, title plates, signal actions, status lights и vector chrome cues/icons.
+- При втором реальном использовании одинаковой семантики существующий primitive расширяется или создаётся новый. Внешне похожие, но разные по поведению controls не объединяются, а уникальная page composition остаётся локальной до появления общего контракта.
+- Unicode/font glyphs не используются как application chrome icons: набор chrome icons и forward cues задаётся общими SVG-компонентами. Page-level CSS использует semantic project tokens; новые повторяющиеся raw colors сначала получают роль в `tokens.css`.
+- При обнаружении локального дубля выполняется repo-wide поиск semantic и visual equivalents, все актуальные consumers переводятся на общий owner, а прежние markup/styles удаляются. Focused primitive test защищает semantic/variant contract; representative screenshot защищает композицию, но не заменяет behavior/accessibility assertions.
+
+### Executable architecture checks
+
+| Контракт | Проверка |
+| --- | --- |
+| `shared` не знает о верхних слоях | ESLint `no-restricted-imports` |
+| Feature code не зависит от pages/layouts | ESLint `no-restricted-imports` для alias и relative paths |
+| Pages/layouts не владеют transport paths | ESLint запрещает прямой import `shared/api/client` |
+| Route names/paths/navigation не расходятся | `navigation.test.ts` и `router.test.ts` |
+| Shared primitive сохраняет semantic/variant contract | focused Vitest component test |
+| Console chrome не расходится визуально и по accessibility | Playwright baselines, axe и keyboard journey |
+| Новый общий contract не оставил локальные копии | обязательный repo-wide `rg` audit и review diff |
 
 ### Routing
 
@@ -243,10 +286,12 @@ frontend/src/
 
 Все маршруты требуют авторизации. Admin routes дополнительно требуют роль `admin`.
 
+Имена, paths, titles и navigation metadata объявляются в одном typed route catalog внутри `app`. Router records и внутренние ссылки используют named routes; literal path допустим только на самой границе route catalog или для внешнего URL.
+
 ### State
 
 - TanStack Query — серверные данные, кеширование и invalidation.
-- Pinia — auth lifecycle и минимальное глобальное UI state.
+- Auth lifecycle предоставляется app-level adapter через injection. Pinia не добавляется без отдельного реального shared client-state контракта и не дублирует Query cache.
 - Черновик задания сохраняется debounce-запросом, перед Run и при уходе со страницы.
 - Не отправлять запрос на каждый введённый символ.
 
@@ -270,6 +315,8 @@ frontend/src/
 - Monaco получает отдельную согласованную chrome/inset оболочку; цвета syntax theme могут отличаться ради контраста, но outer controls и states используют project tokens.
 - Monaco остаётся route-lazy и собирается в отдельный стабильный vendor chunk; это изолирует большой редко меняющийся payload от application chunks, но не отменяет необходимости lazy loading.
 - Global CSS entrypoint только задаёт порядок imports; tokens, base, shell, reusable primitives и page-level styles живут в отдельных файлах без параллельной theme system.
+- Shared UI ownership следует правилам раздела 5: common component CSS находится в `primitives.css`/scoped style, page CSS отвечает только за composition; повторяемый visual state добавляется typed variant, а не consumer override.
+- Извлечение компонента определяется общей семантикой, состояниями и accessibility contract, а не только визуальным сходством. Одноразовые секции страницы и native controls не оборачиваются в generic component без доказанного повторного использования.
 - Nintendo/Mario/ESRB assets и wordmarks не копируются в продукт. Они являются референсными примерами ролей и заменяются собственными assets.
 - UI implementation проверяется visual regression screenshots для поддерживаемого desktop target.
 
@@ -530,10 +577,11 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 
 ### Frontend
 
-- Vitest — components, stores, composables.
-- MSW или эквивалент — API scenarios.
-- Playwright — login, lesson/practice, admin publishing, comments, project viewer.
-- Accessibility checks для ключевых страниц.
+- Vitest + Vue Test Utils — components, composables, auth/route policy и API client contracts.
+- Controlled `fetch` doubles — узкие API client scenarios; MSW добавляется, когда feature-level network workflows перестанут помещаться в этот seam.
+- Playwright — Stage 1 PKCE/profile/admin/desktop journeys и последующие critical product flows.
+- `@axe-core/playwright`, keyboard journey и visual baselines — accessibility и console chrome regression ключевых страниц.
+- `@vitest/coverage-v8` — диагностическое coverage handwritten frontend code без процентного threshold до решения после Stage 2.
 
 ### Текущие CI gates
 
@@ -545,7 +593,7 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 - `go vet ./...`;
 - `go tool staticcheck ./...`;
 - `go tool govulncheck ./...`;
-- frontend install, lint, Vitest, type-check/build и Playwright PKCE/profile/role/desktop checks;
+- frontend install, lint, Vitest с diagnostic coverage, type-check/build и Playwright PKCE/profile/role/desktop/axe checks; coverage, browser reports и failure logs сохраняются как CI artifacts;
 - full Compose Dockerfile build и base/production config validation;
 - GitHub Actions с read-only `contents` permission.
 

@@ -32,7 +32,10 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     css: true,
     coverage: {
-      reporter: ['text', 'html'],
+      provider: 'v8',
+      reporter: ['text', 'html', 'json-summary'],
+      include: ['src/**/*.{ts,vue}'],
+      exclude: ['src/**/*.test.ts', 'src/**/*.d.ts', 'src/main.ts', 'src/test/**'],
     },
   },
 })
