@@ -101,6 +101,10 @@ test('course and lazy Monaco practice surfaces run the Judge0 stdout spike', asy
   await page.goto('/course')
   await expect(page.getByRole('heading', { name: 'Go Backend', exact: true })).toBeVisible()
   await expect(page.locator('.page-mascot--course')).toBeVisible()
+  await expect(page).toHaveScreenshot('course-progress.png', {
+    fullPage: true,
+    animations: 'disabled',
+  })
 
   await page.getByRole('link', { name: 'Go Backend — на главную' }).click()
   await expect(page).toHaveURL(`${frontendURL}/`)
@@ -120,7 +124,7 @@ test('course and lazy Monaco practice surfaces run the Judge0 stdout spike', asy
   })
 })
 
-test('inline practice persists one snapshot and completes stdout and hidden Go test tasks', async ({ page }) => {
+test('inline practice persists tasks and version-safe lesson completion', async ({ page, browser }) => {
   test.setTimeout(180_000)
   let authorization = ''
   const protectedPayloads: string[] = []
@@ -162,13 +166,13 @@ func main() {
   const stdoutAfterReload = page.locator('.practice-task').filter({ hasText: 'Напечатайте приветствие' })
   await expect(stdoutAfterReload.locator('.monaco-editor')).toBeVisible()
   await expect(stdoutAfterReload.locator('.view-lines')).toContainText('hello, Go')
+  await stdoutAfterReload.getByRole('button', { name: 'Решение' }).click()
+  await expect(stdoutAfterReload.getByText('Эталонное решение')).toBeVisible()
   await stdoutAfterReload.getByRole('button', { name: 'Test' }).click()
   await expect(stdoutAfterReload.locator('.output-console')).toContainText('Проверки пройдены.', {
     timeout: 20_000,
   })
   await expect(stdoutAfterReload.locator('.prototype-badge')).toHaveText('ВЫПОЛНЕНО')
-  await stdoutAfterReload.getByRole('button', { name: 'Решение' }).click()
-  await expect(stdoutAfterReload.getByText('Эталонное решение')).toBeVisible()
 
   const goTestTask = page.locator('.practice-task').filter({ hasText: 'Реализуйте сложение' })
   await replaceMonacoSource(
@@ -205,6 +209,68 @@ func Add(left, right int) int { return 0 }
   await expect(goTestTask.locator('.prototype-badge')).toHaveText('ВЫПОЛНЕНО')
   await expect(goTestTask).toContainText('Попытки: 2')
 
+  const completeLesson = page.getByRole('button', { name: 'Завершить урок' })
+  await expect(completeLesson).toBeEnabled()
+  await completeLesson.click()
+  await expect(page.getByText('УРОК ЗАВЕРШЁН')).toBeVisible()
+  await expect(page.getByText(/Завершена версия 1/)).toBeVisible()
+
+  await page.goto('/')
+  await expect(page.getByText('КУРС ЗАВЕРШЁН')).toBeVisible()
+  await expect(page.locator('.progress-console__readout')).toContainText('100%')
+  await expect(page.getByText(/Самостоятельно завершено 1/)).toBeVisible()
+  await expect(page.getByText(/после просмотра решения — 1/)).toBeVisible()
+
+  const adminContext = await browser.newContext({ baseURL: frontendURL })
+  const adminPage = await adminContext.newPage()
+  let adminAuthorization = ''
+  adminPage.on('request', (request) => {
+    const header = request.headers().authorization
+    if (request.url().includes('/api/v1/') && header) adminAuthorization = header
+  })
+  try {
+    await login(adminPage, admin)
+    await expect.poll(() => adminAuthorization).toMatch(/^Bearer /)
+    const adminHeaders = { Authorization: adminAuthorization }
+    const draftResponse = await adminContext.request.get(
+      `${apiURL}/api/v1/admin/lessons/lesson-demo/draft`,
+      { headers: adminHeaders },
+    )
+    const draftText = await draftResponse.text()
+    expect(draftResponse.status(), draftText).toBe(200)
+    const draft = JSON.parse(draftText) as { revision: number }
+
+    const previewResponse = await adminContext.request.post(
+      `${apiURL}/api/v1/admin/lessons/lesson-demo/preview`,
+      { headers: adminHeaders, data: { expectedRevision: draft.revision } },
+    )
+    const previewText = await previewResponse.text()
+    expect(previewResponse.status(), previewText).toBe(200)
+    const preview = JSON.parse(previewText) as { revision: number }
+
+    const publishResponse = await adminContext.request.post(
+      `${apiURL}/api/v1/admin/lessons/lesson-demo/publish`,
+      { headers: adminHeaders, data: { expectedRevision: preview.revision } },
+    )
+    const publishText = await publishResponse.text()
+    expect(publishResponse.status(), publishText).toBe(201)
+    expect(JSON.parse(publishText)).toMatchObject({
+      publishedLesson: { lessonId: 'lesson-demo', versionNumber: 2 },
+    })
+  } finally {
+    await adminContext.close()
+  }
+
+  await page.goto('/course/lessons/first-go-file')
+  await expect(page.locator('.version-cartridge strong')).toHaveText('V2')
+  await expect(page.getByText('УРОК ЗАВЕРШЁН')).toBeVisible()
+  await expect(page.getByText(/Завершена версия 1/)).toBeVisible()
+  await page.goto('/course')
+  const completedLesson = page.locator('.course-module li').filter({ hasText: 'Первый Go-файл' })
+  await expect(completedLesson).toHaveAttribute('data-status', 'completed')
+  await expect(completedLesson).toContainText('VERSION 2')
+  await expect(completedLesson).toContainText('COMPLETED V1')
+
   await expect.poll(() => authorization).toMatch(/^Bearer /)
   const stateResponse = await page.context().request.get(`${apiURL}/api/v1/practice/tasks/practice-demo-stdout`, {
     headers: { Authorization: authorization },
@@ -213,6 +279,19 @@ func Add(left, right int) int { return 0 }
   expect(stateResponse.status(), stateText).toBe(200)
   expect(JSON.parse(stateText)).toMatchObject({
     state: { completed: true, solutionViewed: true, attempts: 1 },
+  })
+
+  const progressResponse = await page.context().request.get(`${apiURL}/api/v1/progress`, {
+    headers: { Authorization: authorization },
+  })
+  const progressText = await progressResponse.text()
+  expect(progressResponse.status(), progressText).toBe(200)
+  expect(JSON.parse(progressText)).toMatchObject({
+    aggregate: { status: 'completed', progressPercent: 100 },
+    sections: [{ modules: [{ lessons: [{
+      id: 'lesson-demo', versionNumber: 2, status: 'completed', completedVersionNumber: 1,
+    }] }] }],
+    recommended: null,
   })
 
   await expect.poll(() => protectedPayloads.length).toBeGreaterThan(4)

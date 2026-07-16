@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 
 import { APIError, useAPI } from '@/shared/api/client'
+import { progressQueryKeys } from '@/features/progress/api'
 
 export type LessonStatus = 'draft' | 'preview' | 'published'
 export type LessonBlockKind =
@@ -322,6 +323,7 @@ export function usePublishLesson(lessonId: MaybeRefOrGetter<string>) {
       queryClient.setQueryData(learningQueryKeys.publishedLesson(publishedLesson.slug), publishedLesson)
       void queryClient.invalidateQueries({ queryKey: learningQueryKeys.publishedCourse })
       void queryClient.invalidateQueries({ queryKey: learningQueryKeys.adminCourse })
+      void queryClient.invalidateQueries({ queryKey: progressQueryKeys.all })
     },
   })
 }

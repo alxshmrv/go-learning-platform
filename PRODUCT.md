@@ -2,7 +2,7 @@
 
 > Рабочее название отсутствует. До выбора бренда в документации используется название «платформа».
 
-Фактическая зрелость реализации отслеживается в [`STATUS.md`](./STATUS.md). Stage 3 уже соблюдает закрытый Keycloak access, published-only versioned lesson/task flow, inline multi-file practice, autosave, Run/Test/Format, hidden checks и явный solution flow; этот документ по-прежнему описывает целевое поведение всего продукта, а task completion ещё не делает progress/community/project readouts готовыми MVP-функциями.
+Фактическая зрелость реализации отслеживается в [`STATUS.md`](./STATUS.md). Stage 4A уже соблюдает закрытый Keycloak access, published-only versioned lesson/task flow, inline practice, явный solution и version-safe lesson/course completion с recommended next lesson; этот документ по-прежнему описывает целевое поведение всего продукта, а activity/streak/achievements/community/project readouts ещё не являются готовыми MVP-функциями.
 
 ## 1. Назначение
 
@@ -324,6 +324,8 @@
 - `Completed`.
 
 Урок считается завершённым после выполнения всех его опубликованных заданий и явного подтверждения завершения пользователем. Если заданий нет, достаточно явного подтверждения.
+
+Подтверждение всегда относится к exact latest published lesson version на момент команды. После сохранения completion оно необратимо: публикация новой lesson/task version не меняет завершённый статус и не переписывает пройденную version. До первого завершения новая публикация определяет актуальный набор обязательных tasks. Рекомендуемый следующий урок — первый незавершённый published lesson в порядке курса; после завершения всех published lessons рекомендация отсутствует.
 
 ### Главная страница
 

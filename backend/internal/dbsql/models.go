@@ -71,6 +71,13 @@ type LessonBlock struct {
 	TaskVersionID   pgtype.Text        `json:"task_version_id"`
 }
 
+type LessonProgress struct {
+	UserSub                  string             `json:"user_sub"`
+	LessonID                 string             `json:"lesson_id"`
+	CompletedLessonVersionID string             `json:"completed_lesson_version_id"`
+	CompletedAt              pgtype.Timestamptz `json:"completed_at"`
+}
+
 type LessonVersion struct {
 	ID             string             `json:"id"`
 	LessonID       string             `json:"lesson_id"`

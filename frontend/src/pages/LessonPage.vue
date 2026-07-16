@@ -7,6 +7,12 @@ import { routeLocation } from '@/app/navigation'
 import LessonBlocks from '@/features/learning/LessonBlocks.vue'
 import { learningErrorMessage, usePublishedLesson } from '@/features/learning/api'
 import { useProfile } from '@/features/profile/api'
+import {
+  findProgressLesson,
+  progressErrorMessage,
+  useCompleteLesson,
+  useProgressOverview,
+} from '@/features/progress/api'
 import BevelPanel from '@/shared/ui/BevelPanel.vue'
 import PageTitlePlate from '@/shared/ui/PageTitlePlate.vue'
 import PanelHeader from '@/shared/ui/PanelHeader.vue'
@@ -17,9 +23,43 @@ const route = useRoute()
 const slug = computed(() => String(route.params.lessonSlug || ''))
 const lesson = usePublishedLesson(slug)
 const profile = useProfile()
+const progress = useProgressOverview()
+const completeLesson = useCompleteLesson()
+const lessonProgress = computed(() =>
+  findProgressLesson(progress.data.value, lesson.data.value?.lessonId || ''),
+)
 const lessonError = computed(() =>
   learningErrorMessage(lesson.error.value, 'Не удалось загрузить опубликованный урок.'),
 )
+const progressError = computed(() =>
+  progressErrorMessage(
+    completeLesson.error.value || progress.error.value,
+    'Не удалось обновить прогресс урока.',
+  ),
+)
+const completionHint = computed(() => {
+  if (progress.isPending.value) return 'Проверяем обязательные задания…'
+  if (progress.isError.value) return 'Прогресс временно недоступен.'
+  if (lessonProgress.value?.status === 'completed') {
+    return `Завершена версия ${lessonProgress.value.completedVersionNumber}. Новая публикация не сбросит этот результат.`
+  }
+  if (lessonProgress.value?.completionAvailable) {
+    return 'Все обязательные задания завершены. Подтвердите завершение урока.'
+  }
+  return `Завершено заданий: ${lessonProgress.value?.completedTasks || 0}/${lessonProgress.value?.requiredTasks || 0}.`
+})
+const completionTitle = computed(() => {
+  if (lessonProgress.value?.status === 'completed') return 'УРОК ЗАВЕРШЁН'
+  if (lessonProgress.value?.completionAvailable) return 'ГОТОВ К ЗАВЕРШЕНИЮ'
+  if (lessonProgress.value?.status === 'in_progress') return 'УРОК В РАБОТЕ'
+  return 'УРОК НЕ НАЧАТ'
+})
+
+function confirmCompletion() {
+  const currentLesson = lesson.data.value
+  if (!currentLesson) return
+  completeLesson.mutate({ lessonId: currentLesson.lessonId, lessonVersionId: currentLesson.versionId })
+}
 </script>
 
 <template>
@@ -73,6 +113,28 @@ const lessonError = computed(() =>
               <div><dt>VERSION</dt><dd>{{ lesson.data.value.versionNumber }}</dd></div>
               <div><dt>BLOCKS</dt><dd>{{ lesson.data.value.blocks.length }}</dd></div>
             </dl>
+          </BevelPanel>
+          <BevelPanel tone="inset">
+            <PanelHeader label="Завершение" icon="course" />
+            <div class="lesson-completion" :data-status="lessonProgress?.status || 'not_started'">
+              <strong>{{ completionTitle }}</strong>
+              <p>{{ completionHint }}</p>
+              <div v-if="progress.isError.value || completeLesson.isError.value" role="alert">
+                <p>{{ progressError }}</p>
+                <SignalButton
+                  v-if="progress.isError.value"
+                  label="Повторить"
+                  kind="utility"
+                  @click="progress.refetch()"
+                />
+              </div>
+              <SignalButton
+                v-if="lessonProgress?.status !== 'completed'"
+                :label="completeLesson.isPending.value ? 'Сохраняем…' : 'Завершить урок'"
+                :disabled="!lessonProgress?.completionAvailable || completeLesson.isPending.value"
+                @click="confirmCompletion"
+              />
+            </div>
           </BevelPanel>
           <SignalLink label="Вернуться к карте курса" :to="routeLocation('course')" />
         </aside>

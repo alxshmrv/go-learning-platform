@@ -21,19 +21,19 @@
 
 ## Current state
 
-Текущий этап — **Stage 3B complete: Practice model**. Versioned tasks, persisted student state и полный Run/Test/Format/Solution flow поверх hardened Judge0 завершены; MVP ещё не готов, следующая граница — Stage 4 Progress. Актуальная матрица находится в [`STATUS.md`](./STATUS.md).
+Текущий этап — **Stage 4A complete: Completion and progress read model**. Version-safe lesson completion, dashboard/course aggregation и recommended next lesson завершены; MVP ещё не готов, следующая граница — Stage 4B Activity, streak and achievements. Актуальная матрица находится в [`STATUS.md`](./STATUS.md).
 
 В репозитории реализован следующий срез:
 
-- `frontend/` — защищённая Vue SPA с Keycloak PKCE, role guard, real profile/avatar/course/lesson queries, recoverable tree/lesson/practice editor, inline multi-file Monaco practice, wide PC shell, Vitest coverage и Playwright/axe;
-- `backend/` — Go API с OIDC/JWT boundary, profile/content/admin/practice endpoints, pgx/sqlc persistence, atomic course-tree editing, immutable lesson/task publication, safe Markdown/table renderer, private content images, hardened Judge0 adapter, readiness и отдельным `cmd/migrate`;
+- `frontend/` — защищённая Vue SPA с Keycloak PKCE, role guard, real profile/avatar/course/lesson/progress queries, recoverable tree/lesson/practice editor, inline multi-file Monaco practice, real dashboard/course map, wide PC shell, Vitest coverage и Playwright/axe;
+- `backend/` — Go API с OIDC/JWT boundary, profile/content/admin/practice/progress endpoints, pgx/sqlc persistence, atomic course-tree editing, immutable lesson/task publication и lesson completion, safe Markdown/table renderer, private content images, hardened Judge0 adapter, readiness и отдельным `cmd/migrate`;
 - `docker-compose.yml` — PostgreSQL, migrator, отдельный local content seed, Keycloak + local bootstrap, MinIO + bucket bootstrap, internal-only Judge0 PostgreSQL/Redis/API/worker, platform API и frontend с health/dependency graph;
 - `docker-compose.production.yml` — required secrets, optimized Keycloak, disabled demo-user bootstrap и hardening для существующих services;
 - `docker-compose.e2e.yml` + `scripts/e2e-stack.sh` — disposable Playwright project с отдельными ports/volumes и deterministic content reset, без reuse developer database;
 - `.github/workflows/ci.yml` — backend/frontend diagnostic coverage, unit/race/static/security, sqlc clean-diff, PostgreSQL/MinIO integration, isolated PKCE E2E и base/E2E/production container config/build gates;
-- Judge0 обслуживает student Run/Test через backend-only adapter с Go 1.26.5, fixed runtime/compiler budgets, network off, user/direct-peer rate limits, cancellation и disposable resource/security matrix. Hidden checks и unrevealed solutions не возвращаются в browser; progress/community/project surfaces не должны имитировать готовые операции.
+- Judge0 обслуживает student Run/Test через backend-only adapter с Go 1.26.5, fixed runtime/compiler budgets, network off, user/direct-peer rate limits, cancellation и disposable resource/security matrix. Hidden checks и unrevealed solutions не возвращаются в browser; activity/streak/achievement/community/project surfaces не должны имитировать готовые операции.
 
-Identity/profile, shell, Content platform и Practice завершены. Demo lesson и две demo-задачи не являются реальным наполнением курса; lesson/dashboard progress, active time/streak/achievements, community/project surfaces и production acceptance scenarios остаются незавершёнными.
+Identity/profile, shell, Content platform, Practice и Stage 4A Progress завершены. Demo lesson и две demo-задачи не являются реальным наполнением курса; active time/streak/achievements, community/project surfaces и production acceptance scenarios остаются незавершёнными.
 
 Исходные и инженерные референсы остаются read-only:
 

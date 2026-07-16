@@ -652,13 +652,13 @@ Spike после Stage 2A требует controlled Judge0 contract server и о
 
 ### Stage 4 — Progress
 
-Добавить:
+**Stage 4A Completion/read model evidence закрыт:** table/domain tests проверяют exact completed version, derived statuses, taskless completion, aggregates и recommendation. HTTP contracts фиксируют auth subject, strict command DTO, `404/409` semantics и отсутствие internal leakage. PostgreSQL integration доказывает required-task gate, append-only trigger/least privilege, concurrent idempotency, user isolation, publication race/version conflict и сохранение v1 completion после v2 с новым task. Vue tests проверяют dashboard/course/lesson projection, exact completion cache replacement и invalidation после practice/publication. Disposable Playwright journey проходит Solution → Test → explicit lesson completion → dashboard, публикует v2 и подтверждает current v2 вместе с сохранённым completed v1.
 
-- completion/solutionViewed/version-safe progress table tests;
-- transaction/concurrency integration;
+Stage 4B должен добавить:
+
 - deterministic clock tests active time и streak;
-- dashboard query/invalidation component tests;
-- acceptance journeys completion after solution и new lesson version.
+- activity event concurrency/aggregation tests;
+- dashboard activity/streak/achievement component и acceptance journeys.
 
 ### Stage 5 — Community и projects
 

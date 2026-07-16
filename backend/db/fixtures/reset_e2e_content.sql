@@ -1,4 +1,5 @@
 TRUNCATE TABLE
+    lesson_progress,
     practice_task_states,
     practice_task_checks,
     practice_task_files,

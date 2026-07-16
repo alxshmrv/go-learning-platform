@@ -81,7 +81,7 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("upgrade content schema: %v", err)
 	}
-	for _, table := range []string{"courses", "course_sections", "course_modules", "lessons", "lesson_versions", "lesson_blocks", "content_assets"} {
+	for _, table := range []string{"courses", "course_sections", "course_modules", "lessons", "lesson_versions", "lesson_blocks", "content_assets", "lesson_progress"} {
 		if err := database.QueryRowContext(ctx, "SELECT to_regclass($1)", "public."+table).Scan(&tableName); err != nil {
 			t.Fatalf("query upgraded table %s: %v", table, err)
 		}
@@ -109,6 +109,34 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 	}
 	if canUpdateAssets || canDeleteAssets {
 		t.Fatalf("runtime content asset mutation privileges update=%t delete=%t", canUpdateAssets, canDeleteAssets)
+	}
+	var canSelectProgress, canInsertProgress, canUpdateProgress, canDeleteProgress bool
+	if err := database.QueryRowContext(ctx, `
+		SELECT has_table_privilege('platform_app', 'lesson_progress', 'SELECT'),
+		       has_table_privilege('platform_app', 'lesson_progress', 'INSERT'),
+		       has_table_privilege('platform_app', 'lesson_progress', 'UPDATE'),
+		       has_table_privilege('platform_app', 'lesson_progress', 'DELETE')
+	`).Scan(&canSelectProgress, &canInsertProgress, &canUpdateProgress, &canDeleteProgress); err != nil {
+		t.Fatalf("read progress privileges: %v", err)
+	}
+	if !canSelectProgress || !canInsertProgress || canUpdateProgress || canDeleteProgress {
+		t.Fatalf("runtime progress privileges select=%t insert=%t update=%t delete=%t", canSelectProgress, canInsertProgress, canUpdateProgress, canDeleteProgress)
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO lesson_progress (user_sub, lesson_id, completed_lesson_version_id)
+		VALUES ('migration-student', 'lesson-demo', 'lesson-demo-v1')
+	`); err != nil {
+		t.Fatalf("insert progress downgrade probe: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 4); err == nil {
+		t.Fatal("progress downgrade with completion data error = nil")
+	}
+	if _, err := database.ExecContext(ctx, `
+		ALTER TABLE lesson_progress DISABLE TRIGGER lesson_progress_immutable;
+		DELETE FROM lesson_progress WHERE user_sub = 'migration-student';
+		ALTER TABLE lesson_progress ENABLE TRIGGER lesson_progress_immutable;
+	`); err != nil {
+		t.Fatalf("remove progress downgrade probe: %v", err)
 	}
 	if _, err := database.ExecContext(ctx, `
 		INSERT INTO practice_tasks (id, lesson_id) VALUES ('stdout-multi-check-task', 'lesson-demo');

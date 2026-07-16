@@ -24,6 +24,7 @@ import (
 	"platform/backend/internal/postgres"
 	"platform/backend/internal/practice"
 	"platform/backend/internal/profile"
+	"platform/backend/internal/progress"
 	"platform/backend/internal/ratelimit"
 )
 
@@ -95,6 +96,7 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 		)
 	})
 	practiceService := practice.NewService(runner, postgres.NewPracticeRepository(pool))
+	progressService := progress.NewService(postgres.NewProgressRepository(pool))
 	practiceLimiter, err := ratelimit.New(ratelimit.Config{
 		User: ratelimit.Policy{
 			Burst:          cfg.Runner.RateLimit.UserBurst,
@@ -123,6 +125,7 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewHandler(logger, httpapi.Dependencies{
 			Verifier: verifier, Profiles: profiles, Learning: learningService, Practice: practiceService,
+			Progress:            progressService,
 			PracticeRateLimiter: practiceLimiter, Readiness: readiness,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

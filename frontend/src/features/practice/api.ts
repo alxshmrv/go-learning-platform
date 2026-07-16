@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 
 import { APIError, useAPI } from '@/shared/api/client'
+import { progressQueryKeys } from '@/features/progress/api'
 
 export type PracticeRunStatus =
   | 'accepted'
@@ -153,6 +154,9 @@ function usePracticeMutation<TInput extends PracticeFilesInput, TResult>(
       queryClient.setQueryData<PracticeTask>(practiceQueryKeys.task(toValue(taskId)), (current) =>
         current ? { ...current, state } : current,
       )
+      if (operation !== 'draft') {
+        void queryClient.invalidateQueries({ queryKey: progressQueryKeys.all })
+      }
     },
   })
 }
@@ -190,6 +194,7 @@ export function useViewPracticeSolution(taskId: MaybeRefOrGetter<string>) {
       queryClient.setQueryData<PracticeTask>(practiceQueryKeys.task(toValue(taskId)), (current) =>
         current ? { ...current, state: result.state } : current,
       )
+      void queryClient.invalidateQueries({ queryKey: progressQueryKeys.all })
     },
   })
 }

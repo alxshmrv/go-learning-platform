@@ -1,6 +1,6 @@
 # Go Learning Platform — Architecture
 
-> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation, Stage 1 Identity/shell, Stage 2 Content platform и Stage 3 Practice реализованы; следующая граница — Stage 4 Progress. Фактический срез и оставшиеся расхождения отслеживаются в [`STATUS.md`](./STATUS.md). Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes определяются до первого production deploy.
+> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation, Stage 1 Identity/shell, Stage 2 Content platform, Stage 3 Practice и Stage 4A Completion/read model реализованы; следующая граница — Stage 4B Activity, streak and achievements. Фактический срез и оставшиеся расхождения отслеживаются в [`STATUS.md`](./STATUS.md). Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes определяются до первого production deploy.
 
 ## 1. Архитектурные цели
 
@@ -127,7 +127,7 @@ Tests располагаются рядом с кодом как `_test.go`; о�
 | `profile`    | Локальный профиль, аватар, настройка C#; связь с Keycloak `sub`    |
 | `learning`   | Курс, разделы, модули, уроки, блоки, версии, публикация            |
 | `practice`   | Задания, starter files, проверки, решения, submissions             |
-| `progress`   | Статусы, попытки, активное время, streak, достижения, dashboard    |
+| `progress`   | Version-safe completion, course read model, activity, streak, dashboard |
 | `community`  | Комментарии, ответы, модерация, write restrictions                 |
 | `projectlib` | GitHub/ZIP импорт, snapshots, file tree, annotations, filters      |
 | `admin`      | Административные use cases поверх публичных возможностей платформы |
@@ -244,6 +244,21 @@ POST /api/v1/practice/tasks/{taskId}/format
 POST /api/v1/practice/tasks/{taskId}/solution
 ```
 
+### Stage 4A progress contract
+
+`LessonProgress` — append-only row на `(user_sub, lesson_id)` с exact `completed_lesson_version_id` и UTC completion time. Отдельный mutable status не хранится: lesson/module/section/course statuses и проценты выводятся из immutable completion facts, current published tree и latest task states. Runtime role имеет для таблицы только `SELECT, INSERT`; trigger запрещает update/delete, а unsafe Down migration отказывается удалять пользовательские completion rows.
+
+Student завершает lesson отдельной командой с exact current `lessonVersionId`. PostgreSQL adapter блокирует stable lesson row, общую с publication transaction, затем проверяет latest published version и completion всех stable task identities из этой версии. Если publication выиграла race, stale completion получает `409`; если completion выиграл race, он фиксирует предыдущую version, после чего новая publication не сбрасывает факт. Повторные и concurrent completion commands идемпотентно возвращают актуальный overview.
+
+Один ordered sqlc query строит read model для dashboard и course map: current published lesson metadata, task totals, exact completed version и первый незавершённый lesson как recommendation. Все published lessons остаются открыты. `features/progress` владеет DTO/endpoints/query keys; practice operations и admin publication инвалидируют projection, а completion response атомарно заменяет cached overview.
+
+Stage 4A progress API:
+
+```text
+GET  /api/v1/progress
+POST /api/v1/progress/lessons/{lessonId}/complete
+```
+
 ### API conventions
 
 - Base path: `/api/v1`.
@@ -276,7 +291,8 @@ frontend/src/
 │   ├── admin/           # admin API/query policy
 │   ├── learning/        # course tree, lesson/media blocks и full Stage 2 authoring
 │   ├── practice/        # inline multi-file Monaco, autosave и Run/Test/Format/Solution
-│   └── profile/         # profile/avatar API/query policy
+│   ├── profile/         # profile/avatar API/query policy
+│   └── progress/        # completion, dashboard/course projection и cache policy
 ├── shared/
 │   ├── api/             # authenticated transport boundary
 │   └── ui/              # typed reusable UI contracts
@@ -289,7 +305,7 @@ frontend/src/
 └── test/                # shared Vitest setup
 ```
 
-Future `progress`, `comments` и `projects` feature directories появляются только вместе с соответствующей Stage 4–5 реализацией. Course/lesson contracts принадлежат уже существующему `features/learning`; фактический срез и prototype limitations остаются в [`STATUS.md`](./STATUS.md).
+Future `comments` и `projects` feature directories появляются только вместе с соответствующей Stage 5 реализацией. Course/lesson content contracts принадлежат `features/learning`, progress projection — `features/progress`; фактический срез и оставшиеся limitations находятся в [`STATUS.md`](./STATUS.md).
 
 ### Dependency ownership
 
@@ -558,7 +574,7 @@ platform-judge0-server
 platform-judge0-workers
 ```
 
-Product endpoints текущего среза — profile/avatar, published course/lesson/media, admin session/tree/lesson+practice authoring/preview/publish и persisted student practice Run/Test/Format/Solution. Progress/community/project data всё ещё отсутствуют либо представлены честными readouts/placeholders.
+Product endpoints текущего среза — profile/avatar, published course/lesson/media, admin session/tree/lesson+practice authoring/preview/publish, persisted student practice Run/Test/Format/Solution и progress overview/lesson completion. Activity/streak/achievements/community/project data всё ещё отсутствуют либо представлены честными readouts/placeholders.
 
 ### Host ports
 

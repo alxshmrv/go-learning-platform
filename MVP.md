@@ -1,6 +1,6 @@
 # Go Learning Platform — MVP
 
-> **Stage 2 Content platform и Stage 3 Practice завершены.** MVP ещё не готов, текущая граница реализации — Stage 4 Progress. Детальная фактическая матрица и проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
+> **Stage 2 Content platform, Stage 3 Practice и Stage 4A Completion/read model завершены.** MVP ещё не готов, текущая граница реализации — Stage 4B Activity, streak and achievements. Детальная фактическая матрица и проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
 
 ## 1. Цель MVP
 
@@ -273,7 +273,7 @@ Demo content загружается отдельным local seed/test fixture �
 
 **Stage 3B — Practice model: Complete.** Practice task и его files/checks публикуются immutable versions вместе с lesson; student получает только starter/latest files и безопасное состояние. Autosave хранит один последний snapshot, Run не увеличивает attempts, Test использует server-only stdout/Go hidden checks, увеличивает aggregate attempts и делает completion sticky. Format использует `go/format`, solution открывается явно и сохраняет `solutionViewed`; unrevealed solution и hidden source отсутствуют в browser payload. Unit/HTTP/PostgreSQL/component/disposable Playwright evidence проверяет version conflict, file-set boundary, hidden-data non-leakage, reload persistence и реальный Judge0 flow.
 
-**Статус Stage 3: Complete.** Следующая продуктовая граница — Stage 4 Progress; task completion уже хранится, но lesson/course aggregation, dashboard metrics, active time, streak и achievements ещё не реализованы.
+**Статус Stage 3: Complete.** Stage 4A также завершён: exact lesson-version completion, lesson/course aggregation, dashboard/course map и recommended next lesson работают. Stage 4 целиком остаётся Partial, потому что active time, streak, activity calendar и achievements ещё не реализованы.
 
 ### Этап 4. Progress
 
@@ -283,6 +283,8 @@ Demo content загружается отдельным local seed/test fixture �
 - Dashboard metrics.
 - Achievements.
 - Recommended next lesson.
+
+**Статус: Partial, Stage 4A complete.** Task/lesson completion и version-safe append-only progress, основные dashboard metrics, course map и recommended next lesson закрыты unit/HTTP/PostgreSQL/Vue/Playwright evidence. Active time, streak, activity calendar и achievements относятся к Stage 4B.
 
 ### Этап 5. Community и projects
 

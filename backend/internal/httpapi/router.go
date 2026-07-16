@@ -19,6 +19,7 @@ import (
 	"platform/backend/internal/learning"
 	"platform/backend/internal/practice"
 	"platform/backend/internal/profile"
+	"platform/backend/internal/progress"
 )
 
 const (
@@ -59,11 +60,17 @@ type PracticeService interface {
 	RunSpike(context.Context, string, string) (practice.RunResult, error)
 }
 
+type ProgressService interface {
+	Overview(context.Context, string) (progress.Overview, error)
+	CompleteLesson(context.Context, string, string, string) (progress.Overview, error)
+}
+
 type Dependencies struct {
 	Verifier            auth.Verifier
 	Profiles            ProfileService
 	Learning            LearningService
 	Practice            PracticeService
+	Progress            ProgressService
 	PracticeRateLimiter PracticeRateLimiter
 	Readiness           func(context.Context) error
 }
@@ -98,6 +105,8 @@ func NewHandler(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	api.Handle("POST /api/v1/practice/tasks/{taskId}/format", limitPracticeRuns(dependencies.PracticeRateLimiter, formatPracticeTask(dependencies.Practice)))
 	api.HandleFunc("POST /api/v1/practice/tasks/{taskId}/solution", viewPracticeSolution(dependencies.Practice))
 	api.Handle("POST /api/v1/practice/spike/run", limitPracticeRuns(dependencies.PracticeRateLimiter, runPracticeSpike(dependencies.Practice)))
+	api.HandleFunc("GET /api/v1/progress", getProgress(dependencies.Progress))
+	api.HandleFunc("POST /api/v1/progress/lessons/{lessonId}/complete", completeLesson(dependencies.Progress))
 	api.Handle("GET /api/v1/admin/session", requireRole(auth.RoleAdmin, http.HandlerFunc(adminSession)))
 	api.Handle("GET /api/v1/admin/course", requireRole(auth.RoleAdmin, getAdminCourse(dependencies.Learning)))
 	api.Handle("PUT /api/v1/admin/course/tree", requireRole(auth.RoleAdmin, updateCourseTree(dependencies.Learning)))
@@ -370,6 +379,14 @@ func mapError(w http.ResponseWriter, request *http.Request, err error) {
 	case errors.Is(err, practice.ErrRunnerUnavailable):
 		recordRequestFailure(request.Context(), err)
 		writeCodedProblem(w, http.StatusServiceUnavailable, "Runner Unavailable", "Code execution is temporarily unavailable.", "runner_unavailable")
+	case errors.Is(err, progress.ErrInvalid):
+		writeCodedProblem(w, http.StatusBadRequest, "Invalid Progress Request", "The progress request is invalid.", "progress_invalid")
+	case errors.Is(err, progress.ErrLessonNotFound):
+		writeCodedProblem(w, http.StatusNotFound, "Not Found", "The published lesson does not exist.", "progress_not_found")
+	case errors.Is(err, progress.ErrVersionConflict):
+		writeCodedProblem(w, http.StatusConflict, "Lesson Changed", "The lesson has a newer published version. Reload it before completing.", "progress_version_conflict")
+	case errors.Is(err, progress.ErrCompletionNotReady):
+		writeCodedProblem(w, http.StatusConflict, "Lesson Is Not Complete", "Complete every required task before completing the lesson.", "lesson_completion_not_ready")
 	default:
 		recordRequestFailure(request.Context(), err)
 		writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "")

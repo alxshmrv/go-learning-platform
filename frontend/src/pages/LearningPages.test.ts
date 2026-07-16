@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import { platformRoutes } from '@/app/navigation'
 import type { Course, LessonDocument } from '@/features/learning/api'
+import type { ProgressOverview } from '@/features/progress/api'
 import { apiKey, type APIClient } from '@/shared/api/client'
 
 import CoursePage from './CoursePage.vue'
@@ -61,6 +62,53 @@ const lesson: LessonDocument = {
   ],
 }
 
+const progress: ProgressOverview = {
+  courseId: course.id,
+  courseSlug: course.slug,
+  courseTitle: course.title,
+  aggregate: { status: 'not_started', progressPercent: 0, completedLessons: 0, totalLessons: 1 },
+  tasks: {
+    required: 0,
+    completed: 0,
+    inProgress: 0,
+    attempts: 0,
+    completedIndependently: 0,
+    completedAfterSolution: 0,
+  },
+  sections: [
+    {
+      id: 'section-demo',
+      title: 'Стартовая секция',
+      position: 0,
+      aggregate: { status: 'not_started', progressPercent: 0, completedLessons: 0, totalLessons: 1 },
+      modules: [
+        {
+          id: 'module-demo',
+          title: 'Демонстрационный модуль',
+          position: 0,
+          aggregate: { status: 'not_started', progressPercent: 0, completedLessons: 0, totalLessons: 1 },
+          lessons: [
+            {
+              id: 'lesson-demo',
+              slug: 'first-go-file',
+              title: 'Первый Go-файл',
+              summary: 'Опубликованный материал',
+              position: 0,
+              versionId: 'lesson-demo-v1',
+              versionNumber: 1,
+              status: 'not_started',
+              completionAvailable: true,
+              requiredTasks: 0,
+              completedTasks: 0,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  recommended: { id: 'lesson-demo', slug: 'first-go-file', title: 'Первый Go-файл' },
+}
+
 async function mountPage(
   component: typeof CoursePage | typeof LessonPage,
   path: string,
@@ -94,10 +142,10 @@ function dispose(wrapper: VueWrapper, queryClient: QueryClient) {
 }
 
 describe('learning pages', () => {
-  it('shows the course loading state and then links only the published lesson', async () => {
-    let resolveCourse!: (value: Course) => void
-    const response = new Promise<Course>((resolve) => {
-      resolveCourse = resolve
+  it('shows the course loading state and then renders progress for every published lesson', async () => {
+    let resolveProgress!: (value: ProgressOverview) => void
+    const response = new Promise<ProgressOverview>((resolve) => {
+      resolveProgress = resolve
     })
     const { queryClient, wrapper } = await mountPage(
       CoursePage,
@@ -105,12 +153,15 @@ describe('learning pages', () => {
       async <T>() => response as Promise<T>,
     )
     try {
-      expect(wrapper.get('[role="status"]').text()).toContain('Загружаем опубликованный маршрут')
-      resolveCourse(course)
+      expect(wrapper.get('[role="status"]').text()).toContain('Загружаем карту прогресса')
+      resolveProgress(progress)
       await flushPromises()
 
       expect(wrapper.get('h1').text()).toBe('Go Backend')
       expect(wrapper.text()).toContain('Первый Go-файл')
+      expect(wrapper.text()).toContain('НЕ НАЧАТ')
+      expect(wrapper.text()).toContain('TASKS 0/0')
+      expect(wrapper.text()).toContain('Первый незавершённый урок')
       expect(wrapper.get('a.signal-link').attributes('href')).toBe('/course/lessons/first-go-file')
     } finally {
       dispose(wrapper, queryClient)
@@ -124,7 +175,7 @@ describe('learning pages', () => {
     try {
       await flushPromises()
       expect(wrapper.get('[role="alert"]').text()).toContain(
-        'Не удалось загрузить опубликованный маршрут.',
+        'Не удалось загрузить карту прогресса.',
       )
 		expect(wrapper.get('[role="alert"]').text()).not.toContain('Course API unavailable')
       expect(wrapper.get('[role="alert"] button').text()).toContain('Повторить')
@@ -156,17 +207,41 @@ describe('learning pages', () => {
 		queryClient.clear()
 	})
 
-  it('renders the published lesson and applies the stored C# preference', async () => {
+  it('renders the published lesson, applies the C# preference and completes its exact version', async () => {
+    let completionBody = ''
     const { queryClient, wrapper } = await mountPage(
       LessonPage,
       '/course/lessons/first-go-file',
-      async <T>(path: string) => {
+      async <T>(path: string, init?: RequestInit) => {
         if (path === '/api/v1/profile') {
           return {
             subject: 'student-sub',
             displayName: 'Student',
             autoExpandCSharp: true,
             hasAvatar: false,
+          } as T
+        }
+        if (path === '/api/v1/progress') return progress as T
+        if (path === '/api/v1/progress/lessons/lesson-demo/complete') {
+          completionBody = String(init?.body || '')
+          return {
+            ...progress,
+            aggregate: { status: 'completed', progressPercent: 100, completedLessons: 1, totalLessons: 1 },
+            recommended: null,
+            sections: progress.sections.map((section) => ({
+              ...section,
+              modules: section.modules.map((module) => ({
+                ...module,
+                lessons: module.lessons.map((entry) => ({
+                  ...entry,
+                  status: 'completed',
+                  completionAvailable: false,
+                  completedLessonVersionId: 'lesson-demo-v1',
+                  completedVersionNumber: 1,
+                  completedAt: '2026-07-16T12:00:00Z',
+                })),
+              })),
+            })),
           } as T
         }
         return lesson as T
@@ -177,6 +252,13 @@ describe('learning pages', () => {
       expect(wrapper.get('h1').text()).toBe('Первый Go-файл')
       expect(wrapper.get('.version-cartridge strong').text()).toBe('V1')
       expect(wrapper.get('details').attributes('open')).toBe('')
+      expect(wrapper.text()).toContain('Все обязательные задания завершены')
+
+      await wrapper.get('.lesson-completion button').trigger('click')
+      await flushPromises()
+      expect(JSON.parse(completionBody)).toEqual({ lessonVersionId: 'lesson-demo-v1' })
+      expect(wrapper.text()).toContain('УРОК ЗАВЕРШЁН')
+      expect(wrapper.text()).toContain('Завершена версия 1')
     } finally {
       dispose(wrapper, queryClient)
     }
