@@ -1,0 +1,20 @@
+diff --git a/rules.c b/rules.c
+--- a/rules.c
++++ b/rules.c
+@@ -24,0 +25,6 @@
++#ifndef SYS_quotactl_fd
++#ifdef __NR_quotactl_fd
++#define SYS_quotactl_fd __NR_quotactl_fd
++#endif
++#endif
++
+@@ -499,2 +505,7 @@ set_quota(void)
+-  if (syscall(SYS_quotactl_fd, cwd_fd, quota_op, box_uid, dq_ptr) < 0)
+-    quotactl_error();
++#ifdef SYS_quotactl_fd
++  if (syscall(SYS_quotactl_fd, cwd_fd, quota_op, box_uid, dq_ptr) < 0)
++    quotactl_error();
++#else
++  if (quotactl(quota_op, ".", box_uid, dq_ptr) < 0)
++    quotactl_error();
++#endif

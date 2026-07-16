@@ -19,6 +19,7 @@ import (
 	"platform/backend/db/migrations"
 	"platform/backend/internal/learning"
 	postgresadapter "platform/backend/internal/postgres"
+	"platform/backend/internal/practice"
 )
 
 func TestLearningRepositoryPublishesImmutableVersionsAndRollsBackDraftReplacement(t *testing.T) {
@@ -75,17 +76,123 @@ func TestLearningRepositoryPublishesImmutableVersionsAndRollsBackDraftReplacemen
 		t.Fatal("database allowed a second course")
 	}
 
+	adminCourse, err := repository.AdminCourse(ctx)
+	if err != nil {
+		t.Fatalf("AdminCourse() error = %v", err)
+	}
+	if adminCourse.Revision != 1 || len(adminCourse.Sections) != 1 {
+		t.Fatalf("initial admin course = %+v", adminCourse)
+	}
+	updatedTree, err := repository.UpdateCourseTree(ctx, 1, learning.Course{
+		Title: "Go Backend — Stage 2B",
+		Sections: []learning.Section{
+			{ID: "section-demo", Title: "Пустая стартовая секция", Position: 0},
+			{Title: "Расширение", Position: 1, Modules: []learning.Module{
+				{Title: "Новый модуль", Position: 0, Lessons: []learning.LessonSummary{{Slug: "stage-2b-draft", Title: "Новый урок", Summary: "Черновик", Position: 0}}},
+				{ID: "module-demo", Title: "Перемещённый модуль", Position: 1, Lessons: []learning.LessonSummary{{ID: "lesson-demo", Slug: "first-go-file", Position: 0}}},
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateCourseTree() error = %v", err)
+	}
+	if updatedTree.Revision != 2 || len(updatedTree.Sections) != 2 || len(updatedTree.Sections[0].Modules) != 0 || len(updatedTree.Sections[1].Modules) != 2 {
+		t.Fatalf("updated course tree = %+v", updatedTree)
+	}
+	createdLesson := updatedTree.Sections[1].Modules[0].Lessons[0]
+	createdWorking, err := repository.WorkingLesson(ctx, createdLesson.ID)
+	if err != nil || createdWorking.Status != learning.StatusDraft || createdWorking.Revision != 1 {
+		t.Fatalf("created lesson working copy = %+v, %v", createdWorking, err)
+	}
+	if _, err := repository.UpdateCourseTree(ctx, 1, updatedTree); !errors.Is(err, learning.ErrTreeConflict) {
+		t.Fatalf("stale UpdateCourseTree() error = %v", err)
+	}
+	invalidTree := updatedTree
+	invalidTree.Sections = append([]learning.Section(nil), updatedTree.Sections...)
+	invalidTree.Sections[1].Modules = updatedTree.Sections[1].Modules[1:]
+	if _, err := repository.UpdateCourseTree(ctx, 2, invalidTree); !errors.Is(err, learning.ErrInvalidTree) {
+		t.Fatalf("destructive UpdateCourseTree() error = %v", err)
+	}
+	afterInvalidTree, err := repository.AdminCourse(ctx)
+	if err != nil || afterInvalidTree.Revision != 2 || len(afterInvalidTree.Sections[1].Modules) != 2 {
+		t.Fatalf("course tree after rollback = %+v, %v", afterInvalidTree, err)
+	}
+
 	v1, err := repository.PublishedLessonVersion(ctx, "lesson-demo", 1)
 	if err != nil {
 		t.Fatalf("PublishedLessonVersion(v1) error = %v", err)
 	}
-	if v1.Title != "Первый Go-файл" || len(v1.Blocks) != 4 {
+	if v1.Title != "Первый Go-файл" || len(v1.Blocks) != 6 || v1.Blocks[4].TaskID != "practice-demo-stdout" || v1.Blocks[4].TaskVersionID != "practice-demo-stdout-v1" || v1.Blocks[4].Task != nil {
 		t.Fatalf("v1 = %+v", v1)
+	}
+	workingWithPractice, err := repository.WorkingLesson(ctx, "lesson-demo")
+	if err != nil || len(workingWithPractice.Blocks) != 6 || workingWithPractice.Blocks[4].Task == nil || len(workingWithPractice.Blocks[4].Task.HiddenChecks) != 1 {
+		t.Fatalf("working practice draft = %+v, %v", workingWithPractice, err)
+	}
+
+	practiceRepository := postgresadapter.NewPracticeRepository(pool)
+	studentTask, err := practiceRepository.Task(ctx, "student-integration", "practice-demo-stdout")
+	if err != nil || studentTask.VersionNumber != 1 || len(studentTask.StarterFiles) != 1 || len(studentTask.SavedFiles) != 0 || studentTask.State.Status != practice.TaskNotStarted {
+		t.Fatalf("initial student task = %+v, %v", studentTask, err)
+	}
+	solvedFiles := []practice.File{{Path: "main.go", Content: "package main\nfunc main() {}\n"}}
+	state, err := practiceRepository.SaveFiles(ctx, "student-integration", studentTask.ID, studentTask.VersionID, solvedFiles)
+	if err != nil || state.Status != practice.TaskInProgress || state.Attempts != 0 {
+		t.Fatalf("SaveFiles() state = %+v, %v", state, err)
+	}
+	state, err = practiceRepository.SaveResult(ctx, "student-integration", studentTask.ID, studentTask.VersionID, practice.Result{
+		Operation: practice.OperationTest, Status: practice.RunWrongAnswer, Description: "Есть непройденные проверки.",
+	}, true)
+	if err != nil || state.Attempts != 1 || state.Completed {
+		t.Fatalf("failed SaveResult() state = %+v, %v", state, err)
+	}
+	state, err = practiceRepository.SaveResult(ctx, "student-integration", studentTask.ID, studentTask.VersionID, practice.Result{
+		Operation: practice.OperationTest, Status: practice.RunAccepted, Passed: true, Description: "Проверки пройдены.",
+	}, true)
+	if err != nil || state.Attempts != 2 || !state.Completed || state.FirstSucceededAt.IsZero() {
+		t.Fatalf("successful SaveResult() state = %+v, %v", state, err)
+	}
+	state, err = practiceRepository.SaveResult(ctx, "student-integration", studentTask.ID, studentTask.VersionID, practice.Result{
+		Operation: practice.OperationTest, Status: practice.RunWrongAnswer, Description: "Есть непройденные проверки.",
+	}, true)
+	if err != nil || state.Attempts != 3 || !state.Completed {
+		t.Fatalf("sticky completion state = %+v, %v", state, err)
+	}
+	solution, err := practiceRepository.RevealSolution(ctx, "student-integration", studentTask.ID, studentTask.VersionID)
+	if err != nil || len(solution.Files) != 1 || !solution.State.SolutionViewed || !solution.State.Completed {
+		t.Fatalf("RevealSolution() = %+v, %v", solution, err)
+	}
+	var stateRows int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM practice_task_states WHERE user_sub = 'student-integration' AND task_id = 'practice-demo-stdout'").Scan(&stateRows); err != nil || stateRows != 1 {
+		t.Fatalf("practice state rows = %d, %v", stateRows, err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE practice_task_versions SET title = 'mutated' WHERE id = 'practice-demo-stdout-v1'"); err == nil {
+		t.Fatal("database allowed published task version mutation")
+	}
+	if _, err := pool.Exec(ctx, "UPDATE practice_task_files SET starter = 'mutated' WHERE task_version_id = 'practice-demo-stdout-v1'"); err == nil {
+		t.Fatal("database allowed published task file mutation")
+	}
+
+	asset := learning.ContentAsset{ID: "asset-stage-2b", ObjectKey: "lesson-images/stage-2b", ContentType: "image/png", ByteSize: 16}
+	if err := repository.CreateContentAsset(ctx, asset); err != nil {
+		t.Fatalf("CreateContentAsset() error = %v", err)
+	}
+	storedAsset, err := repository.ContentAsset(ctx, asset.ID)
+	if err != nil || storedAsset != asset {
+		t.Fatalf("ContentAsset() = %+v, %v", storedAsset, err)
 	}
 
 	updated, err := repository.UpdateWorkingLesson(ctx, "lesson-demo", 1, "Первый Go-файл — редакция 2", "Новая редакция", []learning.Block{
-		{Position: 0, Kind: learning.BlockMarkdown, Body: "Новый текст версии 2"},
-		{Position: 1, Kind: learning.BlockCode, Title: "main.go", Body: "package main", Language: "go"},
+		{Position: 0, Kind: learning.BlockTable, Body: "| Go | C# |\n| --- | --- |\n| goroutine | Task |"},
+		{Position: 1, Kind: learning.BlockImage, Title: "Схема", AssetID: asset.ID, ImageAlt: "Поток данных"},
+		{Position: 2, Kind: learning.BlockVideo, Title: "Разбор", VideoProvider: "youtube", VideoID: "dQw4w9WgXcQ"},
+		{Position: 3, Kind: learning.BlockCode, Title: "main.go", Body: "package main", Language: "go"},
+		{Position: 4, Kind: learning.BlockPractice, TaskID: "practice-demo-stdout", Task: &practice.TaskDraft{
+			ID: "practice-demo-stdout", Kind: practice.TaskStdout, Title: "Напечатайте приветствие — версия 2",
+			Instructions: "Выведите hello, Go без дополнительных строк.",
+			Files:        []practice.FileTemplate{{Path: "main.go", Starter: "package main\nfunc main() {}\n", Solution: "package main\nfunc main() {}\n"}},
+			HiddenChecks: []practice.HiddenCheck{{Kind: practice.CheckStdout, ExpectedOutput: "hello, Go\n"}},
+		}},
 	})
 	if err != nil {
 		t.Fatalf("UpdateWorkingLesson() error = %v", err)
@@ -111,6 +218,9 @@ func TestLearningRepositoryPublishesImmutableVersionsAndRollsBackDraftReplacemen
 	if published.VersionNumber != 2 || published.Title != "Первый Go-файл — редакция 2" {
 		t.Fatalf("published v2 = %+v", published)
 	}
+	if len(published.Blocks) != 5 || published.Blocks[0].Kind != learning.BlockTable || published.Blocks[1].AssetID != asset.ID || published.Blocks[2].VideoProvider != "youtube" || published.Blocks[2].VideoID != "dQw4w9WgXcQ" || published.Blocks[4].TaskVersionID == "practice-demo-stdout-v1" {
+		t.Fatalf("published Stage 2B blocks = %+v", published.Blocks)
+	}
 	if working.Status != learning.StatusDraft || working.Revision != 4 {
 		t.Fatalf("working after publish = %+v", working)
 	}
@@ -125,6 +235,10 @@ func TestLearningRepositoryPublishesImmutableVersionsAndRollsBackDraftReplacemen
 	latest, err := repository.PublishedLesson(ctx, "first-go-file")
 	if err != nil || latest.VersionNumber != 2 {
 		t.Fatalf("PublishedLesson() = %+v, %v", latest, err)
+	}
+	studentTaskV2, err := practiceRepository.Task(ctx, "student-integration", "practice-demo-stdout")
+	if err != nil || studentTaskV2.VersionNumber != 2 || len(studentTaskV2.SavedFiles) != 1 || studentTaskV2.SavedFiles[0].Content != solvedFiles[0].Content || !studentTaskV2.State.Completed || studentTaskV2.State.LastResult != nil {
+		t.Fatalf("student task after version change = %+v, %v", studentTaskV2, err)
 	}
 
 	if _, err := pool.Exec(ctx, "UPDATE lesson_versions SET title = 'mutated' WHERE id = $1", v1.VersionID); err == nil {

@@ -15,13 +15,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"platform/backend/internal/blobstore"
+	"platform/backend/internal/coderunner"
 	"platform/backend/internal/config"
 	"platform/backend/internal/dbsql"
 	"platform/backend/internal/httpapi"
 	"platform/backend/internal/identity"
 	"platform/backend/internal/learning"
 	"platform/backend/internal/postgres"
+	"platform/backend/internal/practice"
 	"platform/backend/internal/profile"
+	"platform/backend/internal/ratelimit"
 )
 
 const (
@@ -56,9 +59,18 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	runner, err := coderunner.NewJudge0(coderunner.Config{
+		BaseURL: cfg.Runner.URL, AuthToken: cfg.Runner.AuthToken,
+		LanguageID: cfg.Runner.LanguageID, LanguageName: cfg.Runner.LanguageName,
+		Timeout: cfg.Runner.Timeout, PollInterval: cfg.Runner.PollInterval,
+	})
+	if err != nil {
+		return fmt.Errorf("configure Judge0 runner: %w", err)
+	}
 	if err := checkDependencies(rootCtx,
 		dependencyCheck{name: "postgres", check: pool.Ping},
 		dependencyCheck{name: "object_storage", check: objects.Ping},
+		dependencyCheck{name: "code_runner", check: runner.Ping},
 	); err != nil {
 		return fmt.Errorf("connect dependencies: %w", err)
 	}
@@ -76,11 +88,32 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 		)
 	})
 	learningRepository := postgres.NewLearningRepository(pool)
-	learningService := learning.NewService(learningRepository)
+	learningService := learning.NewService(learningRepository, objects, func(ctx context.Context, err error) {
+		logger.WarnContext(ctx, "content asset cleanup failed",
+			"request_id", httpapi.RequestID(ctx),
+			"cause", err,
+		)
+	})
+	practiceService := practice.NewService(runner, postgres.NewPracticeRepository(pool))
+	practiceLimiter, err := ratelimit.New(ratelimit.Config{
+		User: ratelimit.Policy{
+			Burst:          cfg.Runner.RateLimit.UserBurst,
+			RefillInterval: cfg.Runner.RateLimit.UserRefillInterval,
+		},
+		IP: ratelimit.Policy{
+			Burst:          cfg.Runner.RateLimit.IPBurst,
+			RefillInterval: cfg.Runner.RateLimit.IPRefillInterval,
+		},
+		MaxEntries: cfg.Runner.RateLimit.MaxEntries,
+	})
+	if err != nil {
+		return fmt.Errorf("configure practice rate limit: %w", err)
+	}
 	readiness := func(ctx context.Context) error {
 		return checkDependencies(ctx,
 			dependencyCheck{name: "postgres", check: pool.Ping},
 			dependencyCheck{name: "object_storage", check: objects.Ping},
+			dependencyCheck{name: "code_runner", check: runner.Ping},
 		)
 	}
 	requestBaseCtx, cancelRequests := context.WithCancel(context.Background())
@@ -89,11 +122,12 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewHandler(logger, httpapi.Dependencies{
-			Verifier: verifier, Profiles: profiles, Learning: learningService, Readiness: readiness,
+			Verifier: verifier, Profiles: profiles, Learning: learningService, Practice: practiceService,
+			PracticeRateLimiter: practiceLimiter, Readiness: readiness,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		WriteTimeout:      25 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 		BaseContext:       func(net.Listener) context.Context { return requestBaseCtx },

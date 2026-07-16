@@ -4,9 +4,9 @@
 
 ## Текущий этап
 
-**Stage 2A complete: Content spine.** MVP ещё не готов; следующая продуктовая граница — ограниченный Judge0 stdout risk spike, после него — Stage 2B Content completion.
+**Stage 3B complete: Practice model.** Versioned practice tasks, persisted latest state и полный Run/Test/Format/Solution flow поверх hardened Judge0 завершены. MVP ещё не готов; следующая продуктовая граница — Stage 4 Progress.
 
-Платформа теперь имеет один реальный сквозной опубликованный урок: admin редактирует working copy, проверяет preview и создаёт immutable numbered version, а student видит только последнюю публикацию. Demo lesson остаётся заменяемой технической fixture, а не наполнением курса; Runner, progress, community, Project Library и production deployment ещё не готовы.
+Платформа имеет редактируемую иерархию курса, полный набор content/practice blocks и сквозную immutable publication lesson + task versions. Student редактирует короткие multi-file programs в lazy Monaco, autosave сохраняет один последний snapshot, а реальные Judge0 Run/Test, backend Format и явный Solution обновляют aggregate state без раскрытия hidden checks. Demo lesson и две demo-задачи остаются заменяемыми fixtures; progress aggregation, community, Project Library и production deployment ещё не готовы.
 
 ## Прогресс по этапам MVP
 
@@ -15,11 +15,12 @@
 | 0. Foundation | Complete | Go/Vue scaffold, feature boundaries, PostgreSQL, goose/sqlc/migrator, Keycloak, MinIO, Makefile, full dependency-aware Compose и CI gates работают. |
 | 1. Identity и shell | Complete | Authorization Code + PKCE, login/logout, JWT issuer/audience/signature validation, student/admin guards, persisted UserProfile, private avatar и wide console shell проверены end-to-end. |
 | 2A. Content spine | Complete | Versioned content schema, immutable published versions, четыре базовых block types, отдельная demo fixture, student course/lesson и минимальный admin Draft → Preview → Published flow проверены end-to-end. |
-| 2B. Content completion | Not started | Tree operations, image/video/остальные blocks и полноценный authoring UX отложены до короткого Judge0 spike. |
-| 3. Practice | UI prototype only | Monaco находится на отдельном lazy prototype route и освобождает editor/model при unmount. Autosave, Format, Runner, hidden tests, result persistence и Judge0 отсутствуют. |
+| Judge0 stdout risk spike | Complete | Consumer-owned adapter, internal-only authenticated topology, bounded execution/result contract и один реальный isolated PKCE E2E stdout run проверены. |
+| 2B. Content completion | Complete | Atomic optimistic tree operations, full Stage 2 block model, Markdown/table preview, private image и allowlisted YouTube authoring/publication проверены end-to-end. |
+| 3. Practice | Complete | Immutable versioned tasks/files/checks, admin write-only secrets, latest-code autosave, Run/Test/Format/Solution, stdout + hidden Go tests, aggregate attempts/last result, `solutionViewed` и sticky completion проверены unit/integration/component/real Judge0 E2E. |
 | 4. Progress | Not started | Dashboard читает реальное количество published lessons, но progress/activity readouts остаются нулевыми. Расчёта completion, active time, streak и achievements нет. |
 | 5. Community и projects | Not started | Comments и Project Library представлены навигацией и empty states. Импорт, snapshots, annotations и moderation отсутствуют. |
-| 6. Production readiness | Partial foundation | Есть pinned multi-stage images, full-service production override, required production secrets, healthchecks, security headers и CI smoke. Не выполнены deploy, TLS/reverse proxy, backups, external probes и Runner isolation. |
+| 6. Production readiness | Partial foundation | Есть pinned multi-stage images, full-service production override, required production secrets, healthchecks, security headers, hardened internal Judge0 topology и CI smoke. Не выполнены deploy, TLS/reverse proxy, backups и external probes. |
 
 ## Реализованный срез
 
@@ -32,49 +33,58 @@
 - Student не видит admin navigation и перенаправляется с `/admin`; admin route дополнительно подтверждает роль через API.
 - Реальный профиль читает и сохраняет display name и C# preference, загружает/показывает/удаляет private avatar. Несохранённый form draft не перезаписывается Query refetch или avatar mutation, а shell берёт display name из UserProfile с token claim только как начальным fallback.
 - Routes: dashboard, реальная published course map, реальный published lesson, отдельный practice prototype, projects, profile, admin и not-found.
-- Student course tree и lesson page читают только published content. Markdown/callout/C# blocks получают server-rendered safe HTML, code выводится как text, а C# comparison раскрывается по profile preference.
-- Admin surface содержит минимальный редактор working copy для title, summary и четырёх block types; save, preview и publish имеют явные pending/error/dirty состояния и optimistic revision contract. При 409 локальная редакция сохраняется, повторная запись блокируется, а явное действие загружает актуальную server revision; пользовательские ошибки content flow отображаются по стабильным Problem Details codes на русском языке.
+- Student course tree и lesson page читают только published content. Markdown/callout/C#/table blocks получают server-rendered safe HTML, code выводится как text, private image загружается через authenticated API, sandboxed YouTube iframe получает только canonical `youtube-nocookie.com` URL, а C# comparison раскрывается по profile preference.
+- Admin surface содержит optimistic course-tree editor: создание sections/modules/lessons, rename курса/sections/modules, reorder и move всех уровней выполняются одной командой; destructive delete намеренно отсутствует без product contract. При 409 локальное дерево сохраняется до явной reload.
+- Lesson editor поддерживает title/summary, reorder и восемь block types: Markdown, code, callout, C# comparison, table, image, YouTube и practice. Practice authoring задаёт stdout/hidden Go test kind, starter/solution files и hidden checks; прочитанные secrets остаются write-only и сохраняются через явные sealed flags. Save/preview/publish имеют pending/error/dirty states и optimistic revision recovery.
+- Inline practice lazy-загружает отдельную Monaco model на task/path, поддерживает author-defined file tabs, 700 ms serialized autosave с flush перед operation/navigation, stdin для Run, Test, `go/format` и отдельный Solution panel. Run не увеличивает attempts, Test увеличивает aggregate и completion остаётся sticky после последующей ошибки.
 - Единый PC Web shell по `DESIGN.md`: ширина viewport минус 64px, минимальная shell width 880px, mobile layout отсутствует.
 - Языковой brand layer использует официальный Aqua Go wordmark с отдельным `BACKEND` descriptor; старый самодельный `G>` mark удалён.
 - Восемь оптимизированных page-specific gopher poses встроены в masthead, dashboard, course, practice, projects, profile, admin и 404; изображения занимают около 554 KB вместо 2.16 MB, остаются декоративными, а footer содержит Renee French / CC BY 4.0 attribution и explicit unofficial-project notice.
 - CSS разделён на tokens, base, shell, primitives и page-level modules без изменения визуальной системы; common styles shared components принадлежат `primitives.css`/scoped component style, а page modules — composition и уникальным surfaces.
 - Повторяемый console chrome вынесен в typed `shared/ui` primitives: единые SVG `ForwardCue`/`ChromeIcon`, title plates, signal links, status lights и utility notices. Unicode/font glyphs и дублированная разметка этих контрактов удалены из pages/layout.
 - Frontend dependency ownership закреплён ESLint для alias и relative paths: `shared` не зависит от верхних слоёв, features не зависят от pages/layouts, route compositions получают данные через feature APIs и не импортируют transport напрямую; typed named-route catalog остаётся единственным источником внутренних paths/navigation metadata.
-- Lazy Monaco Go editor остаётся безопасной UI-поверхностью: Run не исполняет код, Format disabled; библиотека вынесена в отдельный стабильный `monaco-editor` vendor chunk.
-- Admin status surface показывает только реально проверяемые session policy и aggregate API dependencies; Judge0 честно обозначен как not connected.
-- 64 Vitest tests проверяют auth refresh/failure, route policy, API error/cancellation contracts, профиль/avatar, course/lesson/admin loading/error/empty states, conflict recovery, admin content flow, shell и shared chrome; 8 изолированных Playwright scenarios дополнительно проверяют реальный publish → student read journey, C# preference, axe и visual baselines lesson/admin.
+- Отдельный stdout prototype остаётся infrastructure diagnostic surface; production lesson flow использует persisted practice feature API. Monaco вынесен в стабильный `monaco-editor` vendor chunk и освобождает models/workers при teardown.
+- Admin status surface показывает реально проверяемые session policy, aggregate API dependencies и Judge0 readiness.
+- 78 Vitest tests проверяют auth/route/API contracts, profile/avatar, course tree, lesson+practice authoring, autosave/operation semantics, Monaco resource disposal, media, shell и shared chrome; 10 изолированных Playwright scenarios проверяют реальный Judge0 stdout/hidden Go tests, latest-state persistence, Solution/completion, Runner hardening matrix, content publish → student read, PKCE/roles, keyboard, axe и visual baselines lesson/admin/practice.
 
 ### Backend и data
 
 - Go module `platform/backend`: `go 1.26.0`, toolchain `go1.26.5`, `net/http` и `log/slog`.
 - `cmd/api` вручную собирает config, `pgxpool`, OIDC verifier, S3 adapter, feature service и HTTP boundary.
 - `cmd/migrate` применяет embedded SQL migrations через goose; `sqlc` генерирует `internal/dbsql` из reviewable SQL.
-- PostgreSQL хранит `user_profiles` и content spine `course → section → module → lesson → lesson_version → lesson_block`; singleton index закрепляет продуктовый инвариант одного курса. Keycloak использует отдельную database на том же PostgreSQL service. Bootstrap, migrations, API runtime и Keycloak используют разные роли; `platform_app` не является superuser, не имеет schema DDL и не может подключиться к identity database.
+- PostgreSQL хранит `user_profiles`, content assets, дерево `course → section → module → lesson → lesson_version → lesson_block`, versioned practice tasks/files/checks и одну latest `practice_task_states` row на user/task; singleton index закрепляет продуктовый инвариант одного курса. Course tree имеет optimistic revision, published lesson/task versions immutable, а runtime может только читать/добавлять append-only content asset metadata. Keycloak использует отдельную database на том же PostgreSQL service. Bootstrap, migrations, API runtime и Keycloak используют разные роли; `platform_app` не является superuser, не имеет schema DDL и не может подключиться к identity database.
 - Student course/lesson, profile/avatar и admin session/content endpoints защищены bearer JWT; admin content дополнительно требует роль `admin`.
-- `learning` service валидирует working-copy transitions и block payloads. PostgreSQL adapter заменяет draft blocks и публикует новую версию в явных transactions с row lock и optimistic revision check.
-- Database triggers запрещают update/delete published lesson metadata и insert/update/delete принадлежащих published version blocks. Публикация v2 сохраняет v1 без изменений.
-- Markdown рендерится Goldmark без raw HTML и проходит server-side allowlist sanitizer; unsafe link schemes отклоняются.
+- `learning` service валидирует working-copy transitions, tree identity/order, typed blocks, media и practice task drafts. PostgreSQL adapter атомарно обновляет tree, заменяет draft blocks/tasks и публикует точные lesson/task versions в явных transactions с row lock и optimistic revision check.
+- Database triggers запрещают mutation published lesson/task metadata, files, checks и принадлежащих published version blocks. Публикация v2 сохраняет v1 без изменений; отложенное constraint не допускает committed publishing task version без полного набора files/checks.
+- Markdown/table рендерятся Goldmark без raw HTML и проходят server-side allowlist sanitizer; unsafe link schemes отклоняются. Video хранится как allowlisted provider/id, а canonical watch/embed URLs строятся сервером.
+- Content images ограничены 5 MiB, допускают только фактически распознанные PNG/JPEG/WebP, сохраняются под opaque S3 key и читаются через authenticated proxy. Неуспешная metadata write запускает bounded object cleanup.
+- `practice` service и sqlc repository реализуют current published task lookup, version/file-set validation, one-snapshot Save, hidden-check Test, sanitized result persistence, sticky completion и explicit solution reveal. Student DTO никогда не содержит solution/hidden checks; admin GET возвращает только `solutionConfigured`/`hiddenCheckCount` и sealed preservation flags.
+- Concrete `coderunner` собирает bounded root-only multi-file ZIP, добавляет hidden Go checks только внутри API, сравнивает stdout expected output внутри adapter и форматирует через `go/format`. Polling/in-flight HTTP cancellable, dependency checks имеют deadline, redirect запрещён, output очищается; runtime всегда `2 CPU s / 5 wall s / 256000 KiB / 64 processes / 64 KiB file`, один run и network off.
+- Practice admission использует bounded process-local token buckets одновременно для verified JWT `sub` и direct TCP peer, игнорирует spoofable forwarded headers, fail-closed при полном registry и возвращает `429` с `Retry-After`. В текущей single-replica Compose topology peer bucket за frontend proxy является также aggregate ingress guard; shared limiter потребуется только при горизонтальном масштабировании API.
 - OIDC boundary фиксирует issuer, audience и RS256; controlled issuer/JWKS contracts проверяют claims mapping, wrong issuer/audience, expiry, missing subject и discovery cancellation. API независимо проверяет realm roles `student`/`admin`.
 - Avatar ограничен 2 MiB, допускает PNG/JPEG/WebP, проверяет фактический media type и хранится в private S3-compatible bucket. Metadata меняется атомарным swap/clear в PostgreSQL, а идемпотентный post-commit object cleanup ограничен отдельным deadline и логирует неуспех без ложного rollback уже сохранённого профиля.
 - `GET /api/v1/profile` после provisioning остаётся чистым чтением и не создаёт новую PostgreSQL row version.
-- Public `GET /health/live`; readiness проверяет PostgreSQL и object storage параллельно под единым deadline.
+- Public `GET /health/live`; readiness проверяет PostgreSQL, object storage и зарегистрированный Judge0 worker параллельно под единым deadline. Judge0 health endpoint read-only фильтрует регистрации только по просроченному Resque heartbeat и не пытается сверять PID worker с process table отдельного server container.
 - Problem Details, stable content error codes, body limits, strict JSON, request ID, panic recovery, timeouts и graceful shutdown. Optimistic revision проходит через HTTP/service/PostgreSQL как `int32`, поэтому JSON-значение вне диапазона PostgreSQL `INTEGER` отклоняется на decode boundary и не может обернуться при narrowing conversion. Lifecycle tests доказывают drain активного request до отмены base context и forced cancellation после deadline. Единый HTTP boundary пишет один structured record со status/response bytes; 5xx дополнительно содержит route, request ID и исходную cause.
 
 ### Containers и DX
 
-- Base Compose graph: `platform-postgres` → role/database bootstrap → migrator → local content seed, параллельно Keycloak/MinIO bootstrap, затем API → frontend.
+- Base Compose graph: business PostgreSQL → role/database bootstrap → migrator → local content seed, параллельно Keycloak/MinIO bootstrap и Judge0 PostgreSQL+Redis → API server → cgroup-v2 worker, затем platform API → frontend.
 - Realm, clients, roles и audience mapper хранятся в Git без credentials; local student/admin создаются идемпотентным env-driven bootstrap.
-- PostgreSQL 18.4, Keycloak 26.7.0 и MinIO/mc images закреплены tag + multi-arch digest.
+- PostgreSQL 18.4, Keycloak 26.7.0 и MinIO/mc images закреплены tag + multi-arch digest. Runner image закрепляет upstream Judge0 1.13.1, checksum-verified isolate 2.2.1 и официальный checksum-verified Go 1.26.5; Go 1.13.5 удалён. Compiler использует отдельный finite budget и private copy immutable prebuilt `std` cache; privileged требуется только execution worker.
 - Production override требует явные secrets/public issuer, отключает local demo-user и demo-content bootstrap, запускает optimized Keycloak и не публикует API host port.
 - Root Makefile содержит реальные targets для build/test/lint, integration/E2E, sqlc generation, migrations и повторяемой local demo seed.
-- `docker-compose.e2e.yml` и `scripts/e2e-stack.sh` поднимают отдельный project на портах `13100/15200/18082`, создают одноразовые PostgreSQL/MinIO volumes, сбрасывают content fixture перед каждым Playwright test и удаляют весь graph после suite; developer stack и его data не переиспользуются.
-- Integration tests через Testcontainers проверяют clean/upgrade migration path, singleton курса, profile/avatar persistence, S3 adapter, atomic content transactions, все направления mutation published blocks, v1 immutability after v2 и rollback при ошибке block replacement.
+- `docker-compose.e2e.yml` и `scripts/e2e-stack.sh` поднимают отдельный project на портах `13100/15200/18082`, создают одноразовые business/Judge0 PostgreSQL и MinIO volumes, сбрасывают content/task state и lesson-image prefix перед каждым Playwright test и удаляют весь graph после suite; ARM-host E2E имеет отдельный `60/90` emulated compiler allowance без изменения student/base/production limits.
+- Integration tests через Testcontainers проверяют upgrade Stage 2A → current schema, singleton курса, profile/avatar persistence, S3 adapter, tree operations/conflicts, atomic content+task publication, media copy, published immutability, practice carry-forward/latest-state semantics и rollback.
 
 ## Честные ограничения
 
-- Реального наполнения курса пока нет: существует только одна заменяемая demo fixture. Поддерживаются лишь Markdown, code, callout и C# comparison; tree editing, images, video, practice blocks и богатый authoring UX отложены до Stage 2B.
-- Judge0 ещё не входит в Compose: Run/Format, hidden tests, autosave и submission state отсутствуют.
-- Нет progress, achievements, comments, project import/viewer и content moderation.
+- Реального наполнения курса пока нет: существует только одна заменяемая demo lesson fixture с двумя минимальными practice tasks.
+- Content image metadata/object lifecycle на Stage 2 append-only: неиспользованный admin upload не удаляется автоматически. Перед массовым production authoring нужен отдельный retention/GC contract, который никогда не удаляет assets опубликованных versions.
+- Caller cancellation прекращает ожидание platform API, но уже принятую Judge0 submission завершает sandbox wall limit, поскольку Judge0 CE не удаляет queued/running job. Диагностический stdout spike пока сохранён рядом с product task endpoints.
+- Текущие practice tasks используют только standard library: arbitrary network и `go get` выключены; configurable external-package allowlist ещё не введён.
+- Judge0 CE 1.13.1 использует общий cgroup для compile и run, поэтому его `memory` peak включает compiler stage и не публикуется в spike API; hard runtime memory limit доказан отдельным OOM behavior test.
+- Task completion хранится, но lesson/course progress aggregation, dashboard metrics, active time, streak, achievements, comments, project import/viewer и content moderation отсутствуют.
 - Production deploy, TLS, backup/restore и внешний uptime probe не выполнялись.
 - Realm export разрешает только local SPA origins; перед production deploy нужно явно provision exact HTTPS redirect URI/web origin выбранного домена.
 - Pinned MinIO community image годится для local prototype; выбор поддерживаемого S3-compatible production provider остаётся обязательным production-решением.
@@ -88,6 +98,7 @@
 | Keycloak / realm issuer | `http://keycloak.localhost:18081/realms/platform` |
 | PostgreSQL | internal only: `platform-postgres:5432` |
 | MinIO API | internal only: `platform-minio:9000` |
+| Judge0 API | internal only: `platform-judge0-server:2358` |
 
 Эти host ports являются фиксированным local contract. Неподдерживаемые `FRONTEND_PORT`/`KEYCLOAK_PORT` overrides удалены, чтобы issuer и Keycloak realm redirect URI не расходились с реально слушающими портами.
 
@@ -116,15 +127,13 @@ docker compose -f docker-compose.yml -f docker-compose.production.yml config
 docker compose up --build -d --wait
 ```
 
-Desktop visual baselines находятся в `frontend/e2e/__screenshots__/desktop-chromium/`. Текущий developer Compose graph после smoke остаётся поднятым и healthy; one-shot bootstrap/migrator/content-seed containers завершаются с code 0. E2E graph после штатного Playwright завершения отсутствует вместе со своими volumes.
+Desktop visual baselines находятся в `frontend/e2e/__screenshots__/desktop-chromium/`. Disposable E2E graph после штатного Playwright завершения удаляется вместе со своими volumes; one-shot bootstrap/migrator/content-seed containers должны завершаться с code 0.
 
 ## Следующая граница реализации
 
-Ограниченный Judge0 stdout risk spike:
+Stage 4 Progress:
 
-1. Создать узкий consumer-owned `coderunner` contract и concrete Judge0 HTTP adapter.
-2. Подключить Judge0 только во внутреннюю Compose network и не давать browser прямого доступа.
-3. Провести одну небольшую stdout-программу через backend boundary с bounded polling/cancellation и контролируемым contract server в tests.
-4. Добавить один full-stack smoke без progress, hidden tests, autosave, solution flow и полноценного task editor.
-
-После spike следующая продуктовая граница — Stage 2B Content completion. Полный Practice по-прежнему остаётся Stage 3.
+1. Вывести version-safe lesson/course completion из завершённых обязательных practice tasks без сброса уже достигнутого статуса при новой публикации.
+2. Добавить progress read model для dashboard, course map и recommended next lesson с согласованной TanStack Query invalidation.
+3. Реализовать active time, локальный streak и achievements только с deterministic clock/concurrency tests из `TESTABILITY.md`.
+4. Закрыть acceptance journeys completion после просмотра solution и после появления новой lesson/task version.

@@ -8,6 +8,7 @@ import AdminLessonEditor from './AdminLessonEditor.vue'
 import {
   learningQueryKeys,
   type LessonDocument,
+  type PracticeTaskDraft,
   type PublishLessonResult,
   type UpdateLessonDraftInput,
 } from './api'
@@ -30,16 +31,24 @@ function initialDraft(): LessonDocument {
 }
 
 async function mountEditor(options: {
+  initial?: LessonDocument
   onUpdate?: (input: UpdateLessonDraftInput) => Promise<LessonDocument>
   onPreview?: (expectedRevision: number) => Promise<LessonDocument>
   onPublish?: (expectedRevision: number) => Promise<PublishLessonResult>
 } = {}) {
-  let draft = initialDraft()
+  let draft = options.initial ?? initialDraft()
   const requests: Array<{ path: string; init?: RequestInit }> = []
   const api: APIClient = {
     json: async <T>(path: string, init?: RequestInit) => {
       requests.push({ path, init })
       if (!init?.method) return structuredClone(draft) as T
+      if (path === '/api/v1/admin/content/markdown/preview' && init.method === 'POST') {
+        const input = JSON.parse(String(init.body)) as { source: string }
+        return { renderedHtml: `<table data-source="${input.source.length}"></table>` } as T
+      }
+      if (path === '/api/v1/admin/content/images' && init.method === 'POST') {
+        return { assetId: 'asset-uploaded', imageUrl: '/api/v1/content/images/asset-uploaded' } as T
+      }
       if (path.endsWith('/draft') && init.method === 'PUT') {
         const input = JSON.parse(String(init.body)) as UpdateLessonDraftInput
         if (options.onUpdate) return (await options.onUpdate(input)) as T
@@ -106,6 +115,57 @@ async function mountEditor(options: {
 }
 
 describe('AdminLessonEditor', () => {
+  it('loads sealed practice configuration and round-trips its preservation flags', async () => {
+    const practiceDraft: LessonDocument = {
+      ...initialDraft(),
+      blocks: [
+        {
+          id: 'practice-block',
+          position: 0,
+          kind: 'practice',
+          body: '',
+          taskId: 'task-1',
+          task: {
+            id: 'task-1',
+            kind: 'stdout',
+            title: 'Напечатайте ответ',
+            instructions: 'Выведите 42.',
+            files: [{ path: 'main.go', starter: 'package main\n', solutionConfigured: true }],
+            hiddenChecks: [],
+            hiddenCheckCount: 1,
+            preserveSolutions: true,
+            preserveHiddenChecks: true,
+          },
+        },
+      ],
+    }
+    delete (practiceDraft.blocks[0]?.task as Partial<PracticeTaskDraft>).hiddenChecks
+    const { queryClient, requests, wrapper } = await mountEditor({ initial: practiceDraft })
+    try {
+      expect(
+        wrapper.get<HTMLInputElement>('.admin-practice-task > label input').element.value,
+      ).toBe('Напечатайте ответ')
+      expect(wrapper.text()).toContain('Настроено скрытых проверок: 1')
+      expect(wrapper.text()).toContain('REV 1')
+
+      await wrapper.get<HTMLTextAreaElement>('.admin-editor__metadata textarea').setValue('Обновлено')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      const update = requests.find((request) => request.init?.method === 'PUT')
+      const body = JSON.parse(String(update?.init?.body)) as UpdateLessonDraftInput
+      expect(body.blocks[0]?.task).toMatchObject({
+        preserveSolutions: true,
+        preserveHiddenChecks: true,
+        hiddenChecks: [],
+      })
+      expect(body.blocks[0]?.task?.files[0]).not.toHaveProperty('solution')
+    } finally {
+      wrapper.unmount()
+      queryClient.clear()
+    }
+  })
+
   it('preserves a dirty local title during a background cache update and saves with revision', async () => {
     const { queryClient, requests, wrapper } = await mountEditor()
     try {
@@ -173,6 +233,7 @@ describe('AdminLessonEditor', () => {
       const actions = wrapper.get('.admin-editor__actions')
       expect(actions.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
       expect(actions.findAll<HTMLButtonElement>('button').every((button) => button.element.disabled)).toBe(true)
+      expect(wrapper.get<HTMLInputElement>('.admin-editor__metadata input').element.matches(':disabled')).toBe(true)
 
       resolveUpdate({ ...initialDraft(), revision: 2, title: 'Ожидает сервер' })
       await flushPromises()
@@ -254,6 +315,61 @@ describe('AdminLessonEditor', () => {
       const body = JSON.parse(String(update?.init?.body)) as UpdateLessonDraftInput
       expect(body.blocks[1]).toEqual({ kind: 'markdown', body: 'package main' })
       expect(wrapper.text()).toContain('Черновик сохранён.')
+    } finally {
+      wrapper.unmount()
+      queryClient.clear()
+    }
+  })
+
+  it('authors table, safe video, and private image blocks and preserves explicit ordering', async () => {
+    const { queryClient, requests, wrapper } = await mountEditor()
+    try {
+      const toolButton = (label: string) =>
+        wrapper.findAll('.admin-block-tools button').find((button) => button.text() === label)!
+      await toolButton('Table').trigger('click')
+      await toolButton('YouTube').trigger('click')
+      await toolButton('Image').trigger('click')
+
+      const cards = wrapper.findAll('.admin-block-card')
+      const table = cards[2]!
+      const tableSource = '| Go | C# |\n| --- | --- |\n| goroutine | Task |'
+      await table.get('textarea').setValue(tableSource)
+      await table.get('.admin-markdown-preview button').trigger('click')
+      await flushPromises()
+      expect(table.get('.admin-markdown-preview table').attributes('data-source')).toBe(
+        String(tableSource.length),
+      )
+
+      await cards[3]!.get<HTMLInputElement>('input[type="url"]').setValue(
+        'https://youtu.be/dQw4w9WgXcQ',
+      )
+      const imageInput = cards[4]!.get<HTMLInputElement>('input[type="file"]')
+      const file = new File(['image'], 'diagram.png', { type: 'image/png' })
+      Object.defineProperty(imageInput.element, 'files', { configurable: true, value: [file] })
+      await imageInput.trigger('change')
+      await flushPromises()
+
+      await wrapper.get('[aria-label="Переместить блок 1 ниже"]').trigger('click')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      const updates = requests.filter((request) => request.init?.method === 'PUT')
+      const body = JSON.parse(String(updates.at(-1)?.init?.body)) as UpdateLessonDraftInput
+      expect(body.blocks.map((block) => block.kind)).toEqual([
+        'code',
+        'markdown',
+        'table',
+        'video',
+        'image',
+      ])
+      expect(body.blocks[3]).toMatchObject({ videoUrl: 'https://youtu.be/dQw4w9WgXcQ', body: '' })
+      expect(body.blocks[4]).toMatchObject({
+        assetId: 'asset-uploaded',
+        imageAlt: 'diagram',
+        body: '',
+      })
+      expect(requests.some((request) => request.path.endsWith('/markdown/preview'))).toBe(true)
+      expect(requests.some((request) => request.path.endsWith('/content/images'))).toBe(true)
     } finally {
       wrapper.unmount()
       queryClient.clear()

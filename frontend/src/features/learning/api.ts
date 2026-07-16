@@ -4,8 +4,34 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { APIError, useAPI } from '@/shared/api/client'
 
 export type LessonStatus = 'draft' | 'preview' | 'published'
-export type LessonBlockKind = 'markdown' | 'code' | 'callout' | 'csharp_comparison'
+export type LessonBlockKind =
+  | 'markdown'
+  | 'code'
+  | 'callout'
+  | 'csharp_comparison'
+  | 'table'
+  | 'image'
+  | 'video'
+  | 'practice'
 export type CalloutTone = 'info' | 'warning' | 'important'
+
+export type PracticeTaskDraft = {
+  id?: string
+  kind: 'stdout' | 'go_test'
+  title: string
+  instructions: string
+  files: Array<{ path: string; starter: string; solution?: string; solutionConfigured?: boolean }>
+  hiddenChecks: Array<{
+    kind: 'stdout' | 'go_test'
+    stdin: string
+    expectedOutput: string
+    path: string
+    source: string
+  }>
+  hiddenCheckCount?: number
+  preserveSolutions?: boolean
+  preserveHiddenChecks?: boolean
+}
 
 export type LessonBlock = {
   id: string
@@ -16,6 +42,16 @@ export type LessonBlock = {
   language?: string
   calloutTone?: CalloutTone
   renderedHtml?: string
+  assetId?: string
+  imageAlt?: string
+  imageUrl?: string
+  videoProvider?: string
+  videoId?: string
+  videoUrl?: string
+  embedUrl?: string
+  taskId?: string
+  taskVersionId?: string
+  task?: PracticeTaskDraft
 }
 
 export type LessonDocument = {
@@ -47,6 +83,7 @@ export type Course = {
   id: string
   slug: string
   title: string
+  revision?: number
   sections: Array<{
     id: string
     title: string
@@ -60,7 +97,37 @@ export type Course = {
   }>
 }
 
-export type LessonBlockInput = Omit<LessonBlock, 'id' | 'position' | 'renderedHtml'>
+export type LessonBlockInput = {
+  kind: LessonBlockKind
+  title?: string
+  body: string
+  language?: string
+  calloutTone?: CalloutTone
+  assetId?: string
+  imageAlt?: string
+  videoUrl?: string
+  taskId?: string
+  task?: PracticeTaskDraft
+}
+
+export type CourseTreeInput = {
+  expectedRevision: number
+  title: string
+  sections: Array<{
+    id: string
+    title: string
+    modules: Array<{
+      id: string
+      title: string
+      lessons: Array<Pick<LessonSummary, 'id' | 'slug' | 'title' | 'summary'>>
+    }>
+  }>
+}
+
+export type ContentImage = {
+  assetId: string
+  imageUrl: string
+}
 
 export type UpdateLessonDraftInput = {
   expectedRevision: number
@@ -87,6 +154,11 @@ const learningErrorMessages: Record<string, string> = {
   lesson_state_conflict: 'Сначала откройте актуальный preview, затем повторите публикацию.',
   lesson_draft_invalid: 'Черновик не прошёл проверку. Проверьте поля и блоки.',
   lesson_not_found: 'Урок или его рабочая версия не найдены.',
+  course_revision_conflict:
+    'Дерево курса уже изменено другим запросом. Загрузите актуальную версию.',
+  course_tree_invalid: 'Дерево курса не прошло проверку. Проверьте названия и slug уроков.',
+  content_image_invalid: 'Нужен PNG, JPEG или WebP размером до 5 МиБ.',
+  markdown_invalid: 'Markdown не прошёл проверку.',
 }
 
 export function learningErrorMessage(error: unknown, fallback: string) {
@@ -96,6 +168,10 @@ export function learningErrorMessage(error: unknown, fallback: string) {
 
 export function isLessonRevisionConflict(error: unknown) {
   return error instanceof APIError && error.code === 'lesson_revision_conflict'
+}
+
+export function isCourseRevisionConflict(error: unknown) {
+  return error instanceof APIError && error.code === 'course_revision_conflict'
 }
 
 export function usePublishedCourse() {
@@ -123,6 +199,55 @@ export function useAdminCourse() {
   return useQuery({
     queryKey: learningQueryKeys.adminCourse,
     queryFn: ({ signal }) => api.json<Course>('/api/v1/admin/course', { signal }),
+  })
+}
+
+export function useUpdateCourseTree() {
+  const api = useAPI()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: CourseTreeInput) =>
+      api.json<Course>('/api/v1/admin/course/tree', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      }),
+    onSuccess: (course) => queryClient.setQueryData(learningQueryKeys.adminCourse, course),
+  })
+}
+
+export function usePreviewMarkdown() {
+  const api = useAPI()
+  return useMutation({
+    mutationFn: (source: string) =>
+      api.json<{ renderedHtml: string }>('/api/v1/admin/content/markdown/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source }),
+      }),
+  })
+}
+
+export function useUploadContentImage() {
+  const api = useAPI()
+  return useMutation({
+    mutationFn: (file: File) =>
+      api.json<ContentImage>('/api/v1/admin/content/images', {
+        method: 'POST',
+        headers: { 'Content-Type': file.type },
+        body: file,
+      }),
+  })
+}
+
+export function useContentImage(assetId: MaybeRefOrGetter<string>) {
+  const api = useAPI()
+  return useQuery({
+    queryKey: computed(() => ['learning', 'content-image', toValue(assetId)] as const),
+    queryFn: ({ signal }) =>
+      api.blob(`/api/v1/content/images/${encodeURIComponent(toValue(assetId))}`, { signal }),
+    enabled: computed(() => toValue(assetId).length > 0),
+    staleTime: Number.POSITIVE_INFINITY,
   })
 }
 

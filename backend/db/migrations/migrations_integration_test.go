@@ -5,6 +5,7 @@ package migrations_test
 import (
 	"context"
 	"database/sql"
+	"os"
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -66,16 +67,82 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 		t.Fatalf("content table before upgrade = %+v", tableName)
 	}
 
+	if _, err := provider.UpTo(ctx, 2); err != nil {
+		t.Fatalf("upgrade Stage 2A content schema: %v", err)
+	}
+	fixture, err := os.ReadFile("../fixtures/stage2a_upgrade_content.sql")
+	if err != nil {
+		t.Fatalf("read Stage 2A fixture: %v", err)
+	}
+	if _, err := database.ExecContext(ctx, string(fixture)); err != nil {
+		t.Fatalf("seed Stage 2A content before upgrade: %v", err)
+	}
+
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("upgrade content schema: %v", err)
 	}
-	for _, table := range []string{"courses", "course_sections", "course_modules", "lessons", "lesson_versions", "lesson_blocks"} {
+	for _, table := range []string{"courses", "course_sections", "course_modules", "lessons", "lesson_versions", "lesson_blocks", "content_assets"} {
 		if err := database.QueryRowContext(ctx, "SELECT to_regclass($1)", "public."+table).Scan(&tableName); err != nil {
 			t.Fatalf("query upgraded table %s: %v", table, err)
 		}
 		if !tableName.Valid {
 			t.Fatalf("table %s missing after upgrade", table)
 		}
+	}
+	var revision int
+	var blockCount int
+	if err := database.QueryRowContext(ctx, "SELECT revision FROM courses WHERE id = 'course-go-backend'").Scan(&revision); err != nil {
+		t.Fatalf("read upgraded course revision: %v", err)
+	}
+	if err := database.QueryRowContext(ctx, "SELECT count(*) FROM lesson_blocks WHERE lesson_version_id = 'lesson-demo-v1'").Scan(&blockCount); err != nil {
+		t.Fatalf("read upgraded published blocks: %v", err)
+	}
+	if revision != 1 || blockCount != 1 {
+		t.Fatalf("upgraded Stage 2A data revision=%d blocks=%d", revision, blockCount)
+	}
+	var canUpdateAssets, canDeleteAssets bool
+	if err := database.QueryRowContext(ctx, `
+		SELECT has_table_privilege('platform_app', 'content_assets', 'UPDATE'),
+		       has_table_privilege('platform_app', 'content_assets', 'DELETE')
+	`).Scan(&canUpdateAssets, &canDeleteAssets); err != nil {
+		t.Fatalf("read content asset privileges: %v", err)
+	}
+	if canUpdateAssets || canDeleteAssets {
+		t.Fatalf("runtime content asset mutation privileges update=%t delete=%t", canUpdateAssets, canDeleteAssets)
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO practice_tasks (id, lesson_id) VALUES ('stdout-multi-check-task', 'lesson-demo');
+		INSERT INTO practice_task_versions (
+			id, task_id, status, is_working, kind, title, instructions
+		) VALUES (
+			'stdout-multi-check-working', 'stdout-multi-check-task', 'draft', TRUE,
+			'stdout', 'Multiple checks', 'Verify that stdout tasks accept several checks.'
+		);
+		INSERT INTO practice_task_checks (
+			id, task_version_id, position, kind, stdin, expected_output
+		) VALUES
+			('stdout-check-1', 'stdout-multi-check-working', 0, 'stdout', '', 'one'),
+			('stdout-check-2', 'stdout-multi-check-working', 1, 'stdout', 'two', 'two');
+	`); err != nil {
+		t.Fatalf("insert multiple stdout checks: %v", err)
+	}
+	if _, err := database.ExecContext(ctx, `
+		DELETE FROM practice_task_versions WHERE id = 'stdout-multi-check-working';
+		DELETE FROM practice_tasks WHERE id = 'stdout-multi-check-task';
+	`); err != nil {
+		t.Fatalf("remove multiple stdout checks probe: %v", err)
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO lesson_blocks (id, lesson_version_id, position, kind, body)
+		VALUES ('stage-2b-table-probe', 'lesson-demo-working', 99, 'table', '| A | B |')
+	`); err != nil {
+		t.Fatalf("insert Stage 2B downgrade probe: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 2); err == nil {
+		t.Fatal("Stage 2B downgrade with typed content error = nil")
+	}
+	if _, err := database.ExecContext(ctx, "DELETE FROM lesson_blocks WHERE id = 'stage-2b-table-probe'"); err != nil {
+		t.Fatalf("remove Stage 2B downgrade probe: %v", err)
 	}
 
 	if _, err := provider.DownTo(ctx, 0); err != nil {

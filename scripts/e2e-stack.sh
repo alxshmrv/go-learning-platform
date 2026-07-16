@@ -32,6 +32,8 @@ case "${1:-}" in
     compose up --build
     ;;
   reset-content)
+    compose run --rm --no-deps platform-minio-bootstrap \
+      'mc alias set platform http://platform-minio:9000 "${MINIO_ROOT_USER}" "${MINIO_ROOT_PASSWORD}" >/dev/null && mc rm --recursive --force "platform/${S3_BUCKET:-platform-private}/lesson-images" >/dev/null'
     compose run --rm --no-deps platform-content-seed
     ;;
   logs)

@@ -120,6 +120,12 @@
   border-bottom: 2px solid var(--nav-gold);
 }
 
+.prototype-badge.is-complete {
+  color: var(--surface);
+  background: var(--signal);
+  border-color: var(--ice);
+}
+
 .task-brief {
   padding: 11px 12px;
   color: var(--carbon);
@@ -140,6 +146,15 @@
   font-size: 10px;
 }
 
+.task-brief > span {
+  display: block;
+  margin-top: 5px;
+  color: var(--chrome-indigo);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
 .editor-chassis {
   margin: 9px;
   background: var(--carbon-inset);
@@ -153,10 +168,16 @@
   display: flex;
   min-height: 32px;
   align-items: stretch;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   background: var(--carbon);
   border-bottom: 2px solid var(--carbon-deep);
+}
+
+.file-tab-list {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
 }
 
 .file-tabs button {
@@ -170,6 +191,16 @@
   border: 0;
   border-top: 2px solid var(--periwinkle);
   border-right: 2px solid var(--chrome-shadow);
+}
+
+.file-tabs button[aria-selected='false'] {
+  color: var(--canvas-soft);
+  background: var(--carbon-bottom);
+  border-top-color: #555d73;
+}
+
+.file-tabs .editor-state {
+  margin-left: auto;
 }
 
 .editor-state {
@@ -218,6 +249,27 @@
   min-height: 31px;
 }
 
+.practice-stdin {
+  display: grid;
+  gap: 4px;
+  padding: 7px;
+  color: var(--canvas-soft);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  background: var(--carbon);
+  border-top: 2px solid #424858;
+}
+
+.practice-stdin textarea {
+  min-height: 42px;
+  resize: vertical;
+  color: var(--surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--carbon-inset);
+  border: 2px inset var(--chrome-indigo);
+}
+
 .output-console {
   margin: 0 9px 9px;
   background: var(--platinum);
@@ -255,6 +307,32 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 10px;
   white-space: pre-wrap;
+}
+
+.practice-solution {
+  margin: 0 9px 9px;
+  padding: 8px;
+  background: var(--canvas-soft);
+  border-top: 2px solid var(--ice);
+  border-right: 2px solid var(--chrome-indigo);
+  border-bottom: 3px solid var(--chrome-indigo);
+  border-left: 2px solid var(--periwinkle);
+}
+
+.practice-solution summary,
+.practice-solution strong {
+  color: var(--chrome-indigo);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.practice-solution pre {
+  overflow: auto;
+  padding: 8px;
+  color: var(--surface);
+  background: var(--carbon);
 }
 
 .lesson-outline {

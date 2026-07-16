@@ -1,0 +1,26 @@
+diff --git a/app/jobs/isolate_job.rb b/app/jobs/isolate_job.rb
+index e07d8ad..bf9b3d1 100644
+--- a/app/jobs/isolate_job.rb
++++ b/app/jobs/isolate_job.rb
+@@ -8,0 +9,7 @@ class IsolateJob < ApplicationJob
++  COMPILER_CPU_TIME_LIMIT = Float(ENV.fetch("PLATFORM_COMPILER_CPU_TIME_LIMIT", "30"))
++  COMPILER_WALL_TIME_LIMIT = Float(ENV.fetch("PLATFORM_COMPILER_WALL_TIME_LIMIT", "60"))
++  COMPILER_MEMORY_LIMIT = Integer(ENV.fetch("PLATFORM_COMPILER_MEMORY_LIMIT", "1048576"))
++  COMPILER_STACK_LIMIT = Integer(ENV.fetch("PLATFORM_COMPILER_STACK_LIMIT", "64000"))
++  COMPILER_PROCESS_LIMIT = Integer(ENV.fetch("PLATFORM_COMPILER_PROCESS_LIMIT", "128"))
++  COMPILER_MAX_FILE_SIZE = Integer(ENV.fetch("PLATFORM_COMPILER_MAX_FILE_SIZE", "32768"))
++
+@@ -126 +133 @@ class IsolateJob < ApplicationJob
+-    -t #{Config::MAX_CPU_TIME_LIMIT} \
++    -t #{COMPILER_CPU_TIME_LIMIT} \
+@@ -128,5 +135,5 @@ class IsolateJob < ApplicationJob
+-    -w #{Config::MAX_WALL_TIME_LIMIT} \
+-    -k #{Config::MAX_STACK_LIMIT} \
+-    -p#{Config::MAX_MAX_PROCESSES_AND_OR_THREADS} \
+-    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}#{Config::MAX_MEMORY_LIMIT} \
+-    -f #{Config::MAX_MAX_FILE_SIZE} \
++    -w #{COMPILER_WALL_TIME_LIMIT} \
++    -k #{COMPILER_STACK_LIMIT} \
++    -p#{COMPILER_PROCESS_LIMIT} \
++    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}#{COMPILER_MEMORY_LIMIT} \
++    -f #{COMPILER_MAX_FILE_SIZE} \

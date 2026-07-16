@@ -1,6 +1,6 @@
 # Go Learning Platform — Architecture
 
-> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation, Stage 1 Identity/shell и Stage 2A Content spine реализованы; следующая граница — ограниченный Judge0 stdout risk spike, затем Stage 2B Content completion. Фактический срез и оставшиеся расхождения отслеживаются в [`STATUS.md`](./STATUS.md). Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes определяются до первого production deploy.
+> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation, Stage 1 Identity/shell, Stage 2 Content platform и Stage 3 Practice реализованы; следующая граница — Stage 4 Progress. Фактический срез и оставшиеся расхождения отслеживаются в [`STATUS.md`](./STATUS.md). Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes определяются до первого production deploy.
 
 ## 1. Архитектурные цели
 
@@ -83,7 +83,7 @@ flowchart LR
 
 Backend — один Go module, один процесс API и отдельная короткоживущая команда миграций. Код группируется по возможностям продукта, а не по механическим слоям. `internal` запрещает внешнее использование implementation packages; `cmd` содержит только entrypoints и сборку зависимостей.
 
-Фактическая структура после Stage 2A; пакеты более поздних features пока содержат только границы без продуктовой реализации:
+Фактическая структура после Stage 3B; пакеты более поздних features пока содержат только границы без продуктовой реализации:
 
 ```text
 backend/
@@ -107,6 +107,7 @@ backend/
 │   ├── postgres/                # concrete pgx/sqlc feature adapters
 │   ├── dbsql/                   # generated sqlc code; руками не изменяется
 │   ├── blobstore/               # S3-compatible concrete adapter
+│   ├── coderunner/              # concrete internal Judge0 adapter с fixed sandbox limits
 │   └── identity/                # Keycloak/OIDC adapter
 ├── db/
 │   ├── queries/                 # reviewable sqlc input queries
@@ -114,7 +115,7 @@ backend/
 │   └── fixtures/                # заменяемые local/test data; не schema и не production bootstrap
 ```
 
-`internal/coderunner` появится вместе с ближайшим Judge0 risk spike; пустой package заранее не создаётся. Spike проверит adapter/infrastructure boundary, но не перенесёт Practice из Stage 3.
+`internal/practice` владеет task/state use cases и consumer-owned Runner/Store contracts; `internal/coderunner` реализует hardened Judge0 Run/Test/Format adapter, а `internal/postgres` — sqlc-backed persistence. Hidden checks пересекают только backend boundary между practice store и runner; HTTP DTO их не содержит.
 
 Tests располагаются рядом с кодом как `_test.go`; общие integration fixtures допускаются в `internal/testsupport`, только если реально переиспользуются. Не создавать отдельное зеркальное дерево test projects.
 
@@ -188,7 +189,7 @@ ProjectAnnotation
 
 Контент и задания версионируются. Progress ссылается на опубликованную версию, но новая публикация не сбрасывает завершённость старой.
 
-### Stage 2A content contract
+### Stage 2 content contract
 
 `Course`, `Section`, `Module` и `Lesson` задают стабильную identity и ordering дерева. Содержимое урока живёт в `LessonVersion` и упорядоченных `LessonBlock`.
 
@@ -198,15 +199,22 @@ ProjectAnnotation
 - Publish требует актуальный `preview`, блокирует working row и одной PostgreSQL transaction копирует metadata и blocks в новую numbered `published` version.
 - Published version и принадлежащие ей blocks защищены от update/delete на database boundary. Публикация v2 не меняет строки v1.
 - После publish working copy сохраняется как основа следующей редакции и возвращается в `draft`; student queries выбирают только latest `published` version.
-- Stage 2A поддерживает только `markdown`, `code`, `callout` и `csharp_comparison`. Image, video и practice blocks появляются в Stage 2B/3.
-- Raw HTML в Stage 2A Markdown не рендерится; student получает server-rendered safe HTML, code остаётся text.
+- Дерево имеет собственную optimistic `revision`; одна PostgreSQL transaction меняет title/order/placement и создаёт sections/modules/lessons. Existing identity и lesson slug стабильны, а запрос, который теряет существующий node, отклоняется: destructive delete не вводится без отдельного product contract.
+- Stage 2 поддерживает `markdown`, `code`, `callout`, `csharp_comparison`, `table`, `image` и `video`; Stage 3 добавляет `practice` block со stable task identity и точной published task version.
+- Raw HTML не рендерится; Markdown/table проходят один server-side allowlist sanitizer, а code остаётся text.
+- Content images — private PNG/JPEG/WebP до 5 MiB с opaque object key и PostgreSQL metadata. Browser читает их только через authenticated API proxy; published block ссылается на неизменяемую asset identity.
+- Video input принимает только нормализуемые HTTPS YouTube URLs. PostgreSQL хранит provider/id, API строит canonical watch/embed URL, browser использует `youtube-nocookie.com`, sandboxed iframe и allowlisted CSP `frame-src`; arbitrary iframe HTML не хранится.
 
-Минимальный Stage 2A API:
+Stage 2 API:
 
 ```text
 GET  /api/v1/course
 GET  /api/v1/lessons/{lessonSlug}
 GET  /api/v1/admin/course
+PUT  /api/v1/admin/course/tree
+POST /api/v1/admin/content/markdown/preview
+POST /api/v1/admin/content/images
+GET  /api/v1/content/images/{assetId}
 GET  /api/v1/admin/lessons/{lessonId}/draft
 PUT  /api/v1/admin/lessons/{lessonId}/draft
 POST /api/v1/admin/lessons/{lessonId}/preview
@@ -214,6 +222,27 @@ POST /api/v1/admin/lessons/{lessonId}/publish
 ```
 
 Demo lesson загружается отдельным local seed/test fixture после migrations. Schema migration создаёт только schema/constraints и не публикует учебный контент.
+
+### Stage 3B practice contract
+
+`PracticeTask` задаёт стабильную identity внутри lesson, а одна working `PracticeTaskVersion` содержит kind, title, instructions, упорядоченные author-defined starter/solution files и hidden checks. Practice block working lesson ссылается на stable task id. Admin изменяет task configuration только внутри команды сохранения lesson working copy, поэтому один optimistic lesson revision и одна PostgreSQL transaction атомарно заменяют blocks и task working versions; отдельного второго admin cache или частично сохранённой task form нет.
+
+Публикация lesson из актуального Preview в той же transaction создаёт immutable numbered task versions для всех practice blocks и связывает published block с точным task version. Student API выбирает task version только через latest published lesson version; orphaned working task и historical task version нельзя открыть по прямому id. Hidden checks и solution files читаются отдельными internal queries и никогда не входят в обычный student lesson/task DTO.
+
+`TaskSubmissionState` — одна mutable row на `(user_sub, task_id)`: только последний набор файлов, последняя task version, последний sanitized Run/Test result, агрегированный `attempts`, `solutionViewed`, sticky completion и first/last successful timestamps. Source snapshot history не создаётся. При новой task version API переносит только содержимое совпадающих author-defined paths, добавляет новые starter files и не возвращает удалённые paths; следующий autosave атомарно заменяет единственный last-code snapshot.
+
+Autosave и Run/Test/Format всегда передают exact file set текущей published task version. `Run` и `Format` сначала сохраняют code, но не меняют attempts/completion. `Test` сохраняет code, после terminal result одной transaction заменяет last result, увеличивает attempts и при успехе устанавливает completion; неуспешная последующая проверка completion не снимает. Solution выдаётся отдельной командой, которая атомарно устанавливает необратимый `solutionViewed` и возвращает только solution текущей published task version.
+
+Stage 3 practice API:
+
+```text
+GET  /api/v1/practice/tasks/{taskId}
+PUT  /api/v1/practice/tasks/{taskId}/draft
+POST /api/v1/practice/tasks/{taskId}/run
+POST /api/v1/practice/tasks/{taskId}/test
+POST /api/v1/practice/tasks/{taskId}/format
+POST /api/v1/practice/tasks/{taskId}/solution
+```
 
 ### API conventions
 
@@ -245,8 +274,8 @@ frontend/src/
 ├── pages/               # route-level compositions
 ├── features/
 │   ├── admin/           # admin API/query policy
-│   ├── learning/        # course/lesson queries, lesson blocks и minimal admin editor
-│   ├── practice/        # Monaco boundary текущего prototype slice
+│   ├── learning/        # course tree, lesson/media blocks и full Stage 2 authoring
+│   ├── practice/        # inline multi-file Monaco, autosave и Run/Test/Format/Solution
 │   └── profile/         # profile/avatar API/query policy
 ├── shared/
 │   ├── api/             # authenticated transport boundary
@@ -359,17 +388,17 @@ ESLint автоматически запрещает верхнеуровнев�
 
 ### Adapter
 
-Пакет `practice` объявляет минимальный интерфейс, который он потребляет; реализация в `coderunner` знает о Judge0:
+Пакет `practice` объявляет минимальный интерфейс, который он реально потребляет; реализация в `coderunner` знает о Judge0:
 
 ```go
 type Runner interface {
-	Run(ctx context.Context, req RunRequest) (RunResult, error)
-	Test(ctx context.Context, req TestRequest) (TestResult, error)
-	Format(ctx context.Context, files []SourceFile) ([]SourceFile, error)
+    Run(ctx context.Context, req RunRequest) (RunResult, error)
+    Test(ctx context.Context, req TestRequest) (RunResult, error)
+    Format(ctx context.Context, req FormatRequest) ([]File, error)
 }
 ```
 
-Concrete Judge0 client передаётся в `practice` через этот consumer-owned interface. Контракт описывает возможности платформы и не повторяет HTTP API Judge0, поэтому Runner можно заменить без изменения модели уроков и заданий.
+Concrete Judge0 client передаётся в `practice` через этот consumer-owned interface. Он создаёт base64 submission и bounded root-only ZIP для author-defined files, запускает server-only hidden checks, использует fixed runtime limits `2 CPU s / 5 wall s / 256000 KiB / 64 processes / 64 KiB per file`, выключенную сеть, bounded polling и bounded response/output decoding; token/topology/hidden source не выходят в browser. `Format` выполняется локально через стандартный `go/format` и не запускает student code. Caller cancellation немедленно останавливает platform polling и in-flight HTTP request, но уже принятую Judge0 submission не удаляет: Judge0 CE не отменяет queued/running job, поэтому её завершает жёсткий sandbox wall limit.
 
 ### Submission flow
 
@@ -380,25 +409,25 @@ sequenceDiagram
     participant DB as PostgreSQL
     participant Runner as Judge0
 
-    UI->>API: POST submission(files, stdin)
-    API->>DB: load task version and hidden tests
+    UI->>API: POST task Test(version, files)
+    API->>DB: verify latest published task + save last files
+    API->>DB: load server-only hidden checks
     API->>API: validate limits and assemble sandbox package
-    API->>Runner: submit execution
-    Runner-->>API: token/status
-    API-->>UI: platform submission id
-    UI->>API: poll result
-    API->>Runner: poll internal token
-    Runner-->>API: stdout/stderr/compile/test result
-    API->>DB: save last result and aggregate attempt
-    API-->>UI: sanitized result
+    API->>Runner: submit and bounded-poll internal execution
+    Runner-->>API: terminal result
+    API->>API: discard hidden diagnostics, sanitize public result
+    API->>DB: replace last result, increment attempt, preserve/set completion
+    API-->>UI: sanitized task state/result
 ```
 
-Для коротких задач polling достаточно; WebSocket и интерактивный терминал не нужны.
+Platform API выполняет bounded polling Judge0 синхронно в рамках короткого request deadline; browser не получает Judge0 token или topology. WebSocket, background queue и интерактивный терминал для MVP не нужны.
+
+Диагностический `POST /api/v1/practice/spike/run` остаётся узким неперсистентным infrastructure smoke. Student task endpoints выполняют описанный persistence flow и не зависят от spike DTO.
 
 ### Ограничения безопасности
 
 - Runner доступен только во внутренней Docker network.
-- Жёсткие лимиты CPU, wall time, memory, process count, output size и source size.
+- Жёсткие runtime-лимиты CPU, wall time, memory, process count, output size и source size задаёт platform adapter, а Judge0 запрещает запросить значения выше.
 - Ограничение количества и размера файлов.
 - Network access выключен.
 - Запуск не от root.
@@ -406,8 +435,10 @@ sequenceDiagram
 - Внешние пакеты только по allowlist/lock конкретной версии задания.
 - Infinite loops завершаются timeout.
 - stdout/stderr очищаются от управляющих последовательностей перед отображением.
-- Rate limit действует на пользователя и на IP.
+- Bounded process-local token buckets действуют одновременно на verified JWT `sub` и direct TCP peer; `X-Forwarded-For` намеренно не является trust boundary. В единственной Compose API replica peer bucket также служит aggregate ingress guard за frontend proxy; при горизонтальном масштабировании понадобится shared/global admission layer.
 - Hidden tests собираются только на backend.
+
+Go compiler работает в отдельном host-controlled sandbox с конечным бюджетом `30 CPU s / 60 wall s / 1 GiB / 128 processes / 32 MiB per file`; эти значения не принимаются из platform request и не повышают student runtime limits. Образ содержит checksum-verified Go `1.26.5` и immutable seed build cache стандартной библиотеки; каждый submission копирует seed в собственный sandbox `/tmp`, поэтому между пользователями нет общего изменяемого compiler cache. Spike API не возвращает Judge0 `memory` telemetry: в CE 1.13.1 compile и run используют один cgroup, поэтому peak загрязнён compile stage; hard memory enforcement доказывается terminal OOM behavior, а не этой метрикой.
 
 Judge0 может иметь собственные PostgreSQL/Redis как внутреннюю реализацию. Бизнес-приложение не использует их и не строит на них свои модули.
 
@@ -473,6 +504,8 @@ Metadata и permissions хранятся в PostgreSQL. Локально исп�
 
 Avatar metadata меняется одной PostgreSQL swap/clear operation, которая блокирует строку профиля и возвращает предыдущий object key. Новый object удаляется при неуспешном metadata swap; после commit предыдущий object удаляется идемпотентно под отдельным bounded context. Post-commit cleanup failure наблюдаем через structured warning и не превращает уже сохранённое состояние в ложный HTTP 500. Durable Outbox для этого Stage 1 lifecycle не вводится.
 
+Stage 2 content images используют тот же private adapter, но append-only lifecycle: API проверяет declared и фактический media type, сохраняет object, затем metadata; при неуспешной metadata write новый object удаляется под bounded cleanup context. Runtime role имеет только `SELECT, INSERT` на `content_assets`, application path обновления/удаления metadata отсутствует, а authenticated proxy выставляет private cache policy и `nosniff`.
+
 ## 10. Comments
 
 - Комментарий привязан ровно к одному target: lesson, task или project.
@@ -494,15 +527,16 @@ Avatar metadata меняется одной PostgreSQL swap/clear operation, к�
 
 ## 12. Docker и локальный DX
 
-### Текущее состояние после Stage 2A
+### Текущее состояние после Stage 3B
 
-Foundation, Identity/shell и Content spine завершены; полная межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит dependency-aware graph:
+Foundation, Identity/shell, Content platform и Practice завершены; полная межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит dependency-aware graph:
 
 ```text
 platform-postgres → platform-postgres-bootstrap → platform-migrator → platform-content-seed (local only)
 platform-postgres-bootstrap → platform-keycloak → platform-keycloak-bootstrap (local only)
 platform-minio → platform-minio-bootstrap
-completed one-shots → platform-api → platform-frontend
+platform-judge0-postgres + platform-judge0-redis → platform-judge0-server → platform-judge0-workers
+completed one-shots + healthy Judge0 worker → platform-api → platform-frontend
 ```
 
 Фактические services:
@@ -518,9 +552,13 @@ platform-keycloak
 platform-keycloak-bootstrap
 platform-minio
 platform-minio-bootstrap
+platform-judge0-postgres
+platform-judge0-redis
+platform-judge0-server
+platform-judge0-workers
 ```
 
-Judge0 topology появится в следующем ограниченном risk spike. Product endpoints текущего среза — profile/avatar, published course/lesson, admin session policy и admin working-copy preview/publish. Practice/progress/community/project data всё ещё отсутствуют либо представлены честными prototypes/placeholders.
+Product endpoints текущего среза — profile/avatar, published course/lesson/media, admin session/tree/lesson+practice authoring/preview/publish и persisted student practice Run/Test/Format/Solution. Progress/community/project data всё ещё отсутствуют либо представлены честными readouts/placeholders.
 
 ### Host ports
 
@@ -542,14 +580,15 @@ Playwright использует отдельный disposable Compose project: f
 
 ### Compose
 
-- `docker-compose.yml` описывает полный Stage 2A graph с healthchecks и `service_completed_successfully` для one-shot migration/bootstrap/seed jobs.
+- `docker-compose.yml` описывает полный Stage 2 + Stage 3 graph с healthchecks и `service_completed_successfully` для one-shot migration/bootstrap/seed jobs.
 - PostgreSQL хранит business и Keycloak в отдельных databases/roles; bootstrap, migration owner и API runtime разделены, а runtime не может подключиться к identity database. MinIO bucket private и создаётся one-shot job.
-- API стартует только после migrator, local content seed, local identity bootstrap и bucket bootstrap; readiness повторно проверяет PostgreSQL и object storage.
+- API стартует только после migrator, local content seed, local identity bootstrap, bucket bootstrap и зарегистрированного Judge0 worker; readiness повторно проверяет PostgreSQL, object storage и code runner. Judge0 health endpoint остаётся read-only: он исключает только регистрации с просроченным Resque heartbeat и не запускает worker PID pruning из отдельного server container.
 - `docker-compose.production.yml` требует явные secrets/public issuer, отключает demo-user и demo-content bootstrap, использует optimized Keycloak, снимает host port API и добавляет hardening/resource limits.
-- `docker-compose.e2e.yml` меняет только test-facing ports/issuer и content seed на deterministic reset. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; Playwright запрещает reuse существующего server, сбрасывает content перед каждым test и удаляет containers/network/volumes через graceful shutdown.
+- `docker-compose.e2e.yml` меняет test-facing ports/issuer, content seed на deterministic reset и только для emulated ARM-host E2E повышает host-controlled compiler allowance до `60 CPU s / 90 wall s`; student runtime и base/production compiler limits не меняются. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; Playwright запрещает reuse существующего server, сбрасывает PostgreSQL content и MinIO lesson-image prefix перед каждым test и удаляет containers/network/volumes через graceful shutdown.
 - Frontend Docker build формирует `connect-src` CSP из того же `VITE_OIDC_URL`, что использует `keycloak-js`, поэтому смена E2E/production issuer не оставляет token endpoint заблокированным старым origin.
 - Realm export намеренно содержит только local redirect URIs. Production provisioning до deploy обязан установить точные HTTPS redirect URI/web origin выбранного frontend domain; wildcard для неизвестного будущего домена в Git не добавляется.
-- В Judge0 risk spike Runner останется internal-only и не будет доступен browser напрямую.
+- Judge0 API остаётся internal-only и аутентифицированным; только worker получает необходимый privileged/cgroup access, platform/browser не получают Judge0 topology или token.
+- Runner image pins Judge0 1.13.1, checksum-verified isolate 2.2.1 и официальный checksum-verified Go 1.26.5; старый bundled Go 1.13.5 удалён. Overlay разделяет compiler/runtime budgets, предварительно собирает immutable `std` cache и требует реально зарегистрированную execution queue.
 - Production secrets приходят из env/secret storage, а не из Git.
 - Community MinIO image закреплён для local prototype; production требует отдельно выбранного поддерживаемого S3-compatible provider/maintenance policy.
 
@@ -611,7 +650,7 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 - Table-driven unit tests стандартного `testing` — completion, versioning, `solutionViewed`, moderation и error semantics.
 - HTTP tests через `httptest` — routing, JSON contracts, Problem Details, auth/ownership и основные user flows.
 - Integration tests через Testcontainers for Go — PostgreSQL, migrations, `sqlc` queries и object storage adapter.
-- Contract tests — Judge0 adapter и sanitized result mapping.
+- Contract tests — Judge0 adapter, exact fixed limits, cancellation, readiness/toolchain identity и sanitized result mapping.
 - Security regression tests — ZIP traversal, unauthorized access, hidden test leakage.
 - Native fuzz tests — ZIP paths, Markdown/video URL normalization и другие parser boundaries, где произвольный input повышает риск.
 - Tests, которым нужна база или внешний container, имеют build/test categorization и не превращают быстрый `go test ./...` в недетерминированный suite.
@@ -620,7 +659,7 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 
 - Vitest + Vue Test Utils — components, composables, auth/route policy и API client contracts.
 - Controlled `fetch` doubles — узкие API client scenarios; MSW добавляется, когда feature-level network workflows перестанут помещаться в этот seam.
-- Playwright — PKCE/profile/admin/desktop journeys и Stage 2A admin publish → student read flow.
+- Playwright — PKCE/profile/admin/desktop journeys, реальный Judge0 stdout smoke, sandbox/rate-limit matrix, Stage 2 content publish и Stage 3 persisted stdout/hidden Go test/solution/completion flow.
 - `@axe-core/playwright`, keyboard journey и visual baselines — accessibility и console chrome regression ключевых страниц.
 - `@vitest/coverage-v8` — диагностическое coverage handwritten frontend code без процентного threshold до решения после Stage 2.
 
@@ -640,7 +679,6 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 
 ### CI gates после появления соответствующих подсистем
 
-- Judge0 adapter contract и один stdout full-stack smoke в risk spike; hidden-data leakage, rate-limit и resource-isolation regressions остаются Stage 3;
 - ZIP/GitHub import fuzz/security suites на Stage 5;
 - backup/restore и external deployment smoke на Stage 6.
 

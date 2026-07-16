@@ -22,6 +22,15 @@ services:
     ports: !override
       - "127.0.0.1:15200:5200"
 
+  # The pinned Judge0 image executes amd64 Go under emulation on ARM developer
+  # hosts. Keep the production/base compiler budget unchanged while giving the
+  # disposable E2E worker enough aggregate compiler CPU for repeated go test
+  # submissions. Student runtime limits remain 2 CPU s / 5 wall s.
+  platform-judge0-workers:
+    environment:
+      PLATFORM_COMPILER_CPU_TIME_LIMIT: "60"
+      PLATFORM_COMPILER_WALL_TIME_LIMIT: "90"
+
   platform-frontend:
     build:
       args:

@@ -1,0 +1,89 @@
+#!/bin/bash
+# Judge0 1.13.1 worker launcher. This follows the upstream scripts/workers
+# lifecycle but does not echo the complete secret-bearing environment to logs.
+
+source ./scripts/load-config
+export | sudo tee /api/environment >/dev/null
+
+run_resque=1
+resque_pid=0
+scheduler_pid=0
+
+date_now() {
+    echo -n "$(date +"%Y-%m-%d-%H-%M-%S")"
+}
+
+enable_cgroup_v2_controllers() {
+    local cg_root=$1
+    local init_cgroup="$cg_root/platform-runtime"
+    local controllers=""
+
+    for controller in cpuset cpu memory io pids; do
+        if grep -qw "$controller" "$cg_root/cgroup.controllers"; then
+            controllers="$controllers +$controller"
+        fi
+    done
+    [[ -n "$controllers" ]] || return 1
+
+    sudo mkdir -p "$init_cgroup"
+    for _ in 1 2 3 4 5; do
+        while read -r pid; do
+            [[ -z "$pid" ]] && continue
+            printf '%s\n' "$pid" | sudo tee "$init_cgroup/cgroup.procs" >/dev/null || true
+        done < "$cg_root/cgroup.procs"
+        [[ -z "$(cat "$cg_root/cgroup.procs")" ]] && break
+    done
+    [[ -z "$(cat "$cg_root/cgroup.procs")" ]] || return 1
+    printf '%s\n' "$controllers" | sudo tee "$cg_root/cgroup.subtree_control" >/dev/null
+}
+
+prepare_isolate_runtime() {
+    local cg_root=/sys/fs/cgroup
+    local runtime_root=/run/isolate
+
+    if [[ ! -f "$cg_root/cgroup.controllers" ]]; then
+        echo "[$(date_now)] Judge0 worker requires a cgroup v2 hierarchy." >&2
+        exit 1
+    fi
+    if ! enable_cgroup_v2_controllers "$cg_root"; then
+        echo "[$(date_now)] Failed to delegate cgroup v2 controllers." >&2
+        exit 1
+    fi
+
+    sudo mkdir -p "$runtime_root/locks"
+    sudo chown root:root "$runtime_root" "$runtime_root/locks"
+    printf '%s\n' "$cg_root" | sudo tee "$runtime_root/cgroup" >/dev/null
+
+    if ! isolate --cg -b 999 --init >/dev/null; then
+        echo "[$(date_now)] Isolate cgroup v2 probe failed." >&2
+        exit 1
+    fi
+    isolate --cg -b 999 --cleanup >/dev/null
+}
+
+exit_gracefully() {
+    echo "[$(date_now)] Killing workers."
+    run_resque=0
+    kill -SIGQUIT "$(pgrep -P "$resque_pid")"
+    kill -SIGTERM "$resque_pid"
+}
+
+trap exit_gracefully SIGTERM SIGINT
+
+prepare_isolate_runtime
+
+mkdir -p tmp/pids &>/dev/null
+while [[ $run_resque -eq 1 ]]; do
+    echo "[$(date_now)] Starting scheduler."
+    if ! ps -p "$scheduler_pid" &>/dev/null; then
+        rake resque:scheduler &
+        scheduler_pid=$!
+    fi
+
+    rm -rf tmp/pids/resque.pid &>/dev/null
+    echo "[$(date_now)] Starting workers."
+    rails resque:workers &
+    resque_pid=$!
+    while ps -p "$resque_pid" >/dev/null; do sleep 1s; done
+    echo "[$(date_now)] Workers are stopped."
+done

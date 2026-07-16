@@ -6,6 +6,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps<{
   modelValue: string
+  path?: string
+  taskId?: string
 }>()
 
 const emit = defineEmits<{
@@ -27,6 +29,7 @@ let editor: monaco.editor.IStandaloneCodeEditor | undefined
 let model: monaco.editor.ITextModel | undefined
 let resizeObserver: ResizeObserver | undefined
 let changeSubscription: monaco.IDisposable | undefined
+let editorSequence = 0
 
 onMounted(() => {
   if (!editorHost.value) return
@@ -55,7 +58,9 @@ onMounted(() => {
   model = monaco.editor.createModel(
     props.modelValue,
     'go',
-    monaco.Uri.parse('inmemory://prototype/main.go'),
+    monaco.Uri.parse(
+      `inmemory://practice/${encodeURIComponent(props.taskId || 'prototype')}/${editorSequence++}-${encodeURIComponent(props.path || 'main.go')}`,
+    ),
   )
   editor = monaco.editor.create(editorHost.value, {
     model,
@@ -97,5 +102,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="editorHost" class="monaco-host" aria-label="Редактор файла main.go"></div>
+  <div
+    ref="editorHost"
+    class="monaco-host"
+    :aria-label="`Редактор файла ${path || 'main.go'}`"
+  ></div>
 </template>

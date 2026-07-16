@@ -28,6 +28,24 @@ const blocks: LessonBlock[] = [
     body: 'Сравнение',
     renderedHtml: '<p>Сравнение</p>',
   },
+  {
+    id: 'table',
+    position: 3,
+    kind: 'table',
+    body: '| Go | C# |',
+    renderedHtml: '<table><thead><tr><th>Go</th><th>C#</th></tr></thead></table>',
+  },
+  {
+    id: 'video',
+    position: 4,
+    kind: 'video',
+    title: 'Разбор',
+    body: '',
+    videoProvider: 'youtube',
+    videoId: 'dQw4w9WgXcQ',
+    videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+  },
 ]
 
 describe('LessonBlocks', () => {
@@ -41,6 +59,13 @@ describe('LessonBlocks', () => {
     })
     expect(wrapper.get('pre').text()).toBe('package main')
     expect(wrapper.get('details').attributes('open')).toBeUndefined()
+    expect(wrapper.get('table th').text()).toBe('Go')
+    expect(wrapper.get('iframe').attributes()).toMatchObject({
+      src: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+      sandbox: 'allow-scripts allow-same-origin allow-presentation',
+      referrerpolicy: 'strict-origin-when-cross-origin',
+    })
+    expect(wrapper.html()).not.toContain('<iframe src="https://www.youtube.com')
   })
 
   it('applies the profile preference to C# comparison blocks', () => {
@@ -48,5 +73,40 @@ describe('LessonBlocks', () => {
 
     expect(wrapper.get('details').attributes('open')).toBe('')
     expect(wrapper.get('summary').text()).toBe('Если вы пришли из C#')
+  })
+
+  it('renders published practice interactively by default and allows an explicit admin preview', () => {
+    const practiceBlock: LessonBlock = {
+      id: 'practice',
+      position: 0,
+      kind: 'practice',
+      body: '',
+      taskId: 'task-1',
+      task: {
+        kind: 'stdout',
+        title: 'Напечатайте приветствие',
+        instructions: 'Выведите строку.',
+        files: [],
+        hiddenChecks: [],
+      },
+    }
+    const global = {
+      stubs: {
+        PracticeTask: {
+          props: ['taskId'],
+          template: '<div data-test="interactive-practice">{{ taskId }}</div>',
+        },
+      },
+    }
+
+    const published = mount(LessonBlocks, { props: { blocks: [practiceBlock] }, global })
+    expect(published.get('[data-test="interactive-practice"]').text()).toBe('task-1')
+
+    const preview = mount(LessonBlocks, {
+      props: { blocks: [practiceBlock], interactivePractice: false },
+      global,
+    })
+    expect(preview.find('[data-test="interactive-practice"]').exists()).toBe(false)
+    expect(preview.text()).toContain('Напечатайте приветствие')
   })
 })

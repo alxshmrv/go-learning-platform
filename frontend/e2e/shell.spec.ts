@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -8,6 +8,7 @@ const screenshotStyle = fileURLToPath(new URL('./screenshot.css', import.meta.ur
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const execFileAsync = promisify(execFile)
 const frontendURL = 'http://localhost:13100'
+const apiURL = 'http://127.0.0.1:15200'
 
 test.beforeEach(async () => {
   await execFileAsync('./scripts/e2e-stack.sh', ['reset-content'], { cwd: repoRoot })
@@ -61,6 +62,16 @@ async function expectNoAccessibilityViolations(page: Page) {
   expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
 }
 
+async function replaceMonacoSource(page: Page, scope: Locator, source: string) {
+  const editor = scope.locator('.monaco-editor').first()
+  await expect(editor).toBeVisible()
+  await editor.click({ position: { x: 180, y: 70 } })
+  // The project uses Playwright's Windows-flavoured Desktop Chrome profile,
+  // which makes Monaco bind Select All to Control even on a macOS host.
+  await page.keyboard.press('Control+A')
+  await page.keyboard.insertText(source)
+}
+
 test('student authenticates through PKCE and sees the approved chrome surface', async ({ page }) => {
   await loginStudentAtBaseline(page)
   await expect(page.getByRole('heading', { name: 'Go Backend', exact: true })).toBeVisible()
@@ -85,7 +96,7 @@ test('desktop shell fills a wide viewport with minimal outer gutters', async ({ 
   expect(shell?.width).toBe(1856)
 })
 
-test('course and lazy Monaco practice surfaces remain navigable', async ({ page }) => {
+test('course and lazy Monaco practice surfaces run the Judge0 stdout spike', async ({ page }) => {
   await loginStudentAtBaseline(page)
   await page.goto('/course')
   await expect(page.getByRole('heading', { name: 'Go Backend', exact: true })).toBeVisible()
@@ -95,14 +106,271 @@ test('course and lazy Monaco practice surfaces remain navigable', async ({ page 
   await expect(page).toHaveURL(`${frontendURL}/`)
 
   await page.goto('/practice/prototype')
-  await expect(page.getByRole('heading', { name: 'Поверхность практики' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Judge0 stdout spike' })).toBeVisible()
   await expect(page.locator('.page-mascot--practice')).toBeVisible()
   await expect(page.getByText('main.go')).toBeVisible()
   await expect(page.locator('.monaco-editor')).toBeVisible()
+  await page.getByRole('button', { name: 'Run' }).click()
+  await expect(page.locator('.output-console')).toContainText('ACCEPTED', { timeout: 20_000 })
+  await expect(page.locator('.output-console pre')).toContainText('Judge0 spike ready')
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await expect(page).toHaveScreenshot('practice.png', {
     fullPage: true,
     animations: 'disabled',
   })
+})
+
+test('inline practice persists one snapshot and completes stdout and hidden Go test tasks', async ({ page }) => {
+  test.setTimeout(180_000)
+  let authorization = ''
+  const protectedPayloads: string[] = []
+  page.on('request', (request) => {
+    const header = request.headers().authorization
+    if (request.url().includes('/api/v1/') && header) authorization = header
+  })
+  page.on('response', (response) => {
+    const url = response.url()
+    if (!url.includes('/api/v1/practice/tasks/') && !url.includes('/api/v1/lessons/')) return
+    void response
+      .text()
+      .then((body) => protectedPayloads.push(body))
+      .catch(() => undefined)
+  })
+
+  await loginStudentAtBaseline(page)
+  await page.goto('/course/lessons/first-go-file')
+  await expect(page.getByRole('heading', { name: 'Напечатайте приветствие' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Реализуйте сложение' })).toBeVisible()
+
+  const stdoutTask = page.locator('.practice-task').filter({ hasText: 'Напечатайте приветствие' })
+  await replaceMonacoSource(
+    page,
+    stdoutTask,
+    `package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("hello, Go")
+}
+`,
+  )
+  const stdoutSaveState = stdoutTask.locator('[data-save-state]')
+  await expect(stdoutSaveState).toHaveAttribute('data-save-state', 'dirty')
+  await expect(stdoutSaveState).toHaveAttribute('data-save-state', 'saved')
+  await page.reload()
+  const stdoutAfterReload = page.locator('.practice-task').filter({ hasText: 'Напечатайте приветствие' })
+  await expect(stdoutAfterReload.locator('.monaco-editor')).toBeVisible()
+  await expect(stdoutAfterReload.locator('.view-lines')).toContainText('hello, Go')
+  await stdoutAfterReload.getByRole('button', { name: 'Test' }).click()
+  await expect(stdoutAfterReload.locator('.output-console')).toContainText('Проверки пройдены.', {
+    timeout: 20_000,
+  })
+  await expect(stdoutAfterReload.locator('.prototype-badge')).toHaveText('ВЫПОЛНЕНО')
+  await stdoutAfterReload.getByRole('button', { name: 'Решение' }).click()
+  await expect(stdoutAfterReload.getByText('Эталонное решение')).toBeVisible()
+
+  const goTestTask = page.locator('.practice-task').filter({ hasText: 'Реализуйте сложение' })
+  await replaceMonacoSource(
+    page,
+    goTestTask,
+    `package task
+
+func Add(left, right int)int{return left+right}
+`,
+  )
+  await goTestTask.getByRole('button', { name: 'Format' }).click()
+  await expect(goTestTask.locator('.view-lines')).toContainText('func Add(left, right int) int')
+  await goTestTask.getByRole('button', { name: 'Run' }).click()
+  await expect(goTestTask.locator('.output-console')).toContainText('Accepted', { timeout: 20_000 })
+  await expect(goTestTask).toContainText('Попытки: 0')
+  await goTestTask.getByRole('button', { name: 'Test' }).click()
+  await expect(goTestTask.locator('.output-console')).toContainText('Проверки пройдены.', {
+    timeout: 20_000,
+  })
+  await expect(goTestTask.locator('.prototype-badge')).toHaveText('ВЫПОЛНЕНО')
+
+  await replaceMonacoSource(
+    page,
+    goTestTask,
+    `package task
+
+func Add(left, right int) int { return 0 }
+`,
+  )
+  await goTestTask.getByRole('button', { name: 'Test' }).click()
+  await expect(goTestTask.locator('.output-console')).toContainText('Есть непройденные проверки.', {
+    timeout: 20_000,
+  })
+  await expect(goTestTask.locator('.prototype-badge')).toHaveText('ВЫПОЛНЕНО')
+  await expect(goTestTask).toContainText('Попытки: 2')
+
+  await expect.poll(() => authorization).toMatch(/^Bearer /)
+  const stateResponse = await page.context().request.get(`${apiURL}/api/v1/practice/tasks/practice-demo-stdout`, {
+    headers: { Authorization: authorization },
+  })
+  const stateText = await stateResponse.text()
+  expect(stateResponse.status(), stateText).toBe(200)
+  expect(JSON.parse(stateText)).toMatchObject({
+    state: { completed: true, solutionViewed: true, attempts: 1 },
+  })
+
+  await expect.poll(() => protectedPayloads.length).toBeGreaterThan(4)
+  const payloads = protectedPayloads.join('\n')
+  expect(payloads).not.toContain('add_hidden_test.go')
+  expect(payloads).not.toContain('TestAdd')
+  expect(payloads).not.toContain('Add(20, 22)')
+})
+
+test('Runner hardening enforces the pinned toolchain and sandbox limits', async ({ page }) => {
+  test.setTimeout(180_000)
+  let authorization = ''
+  page.on('request', (request) => {
+    const header = request.headers().authorization
+    if (request.url().includes('/api/v1/') && header) authorization = header
+  })
+  await loginStudentAtBaseline(page)
+  await expect.poll(() => authorization).toMatch(/^Bearer /)
+
+  async function run(source: string) {
+    const response = await page.context().request.post(`${apiURL}/api/v1/practice/spike/run`, {
+      headers: { Authorization: authorization },
+      data: { source, stdin: '' },
+    })
+    return { response, text: await response.text() }
+  }
+
+  const toolchain = await run(`package main
+import ("fmt"; "runtime")
+func main() { fmt.Print(runtime.Version()) }
+`)
+  expect(toolchain.response.status(), toolchain.text).toBe(200)
+  expect(JSON.parse(toolchain.text)).toMatchObject({ status: 'accepted', stdout: 'go1.26.5' })
+
+  const network = await run(`package main
+import ("fmt"; "net"; "time")
+func main() {
+  connection, err := net.DialTimeout("tcp", "platform-postgres:5432", time.Second)
+  if err == nil { connection.Close(); fmt.Print("network-open"); return }
+  fmt.Print("network-blocked")
+}
+`)
+  expect(network.response.status(), network.text).toBe(200)
+  expect(JSON.parse(network.text)).toMatchObject({ status: 'accepted', stdout: 'network-blocked' })
+
+  const isolation = await run(`package main
+import ("fmt"; "os")
+func main() {
+  for _, key := range []string{"AUTHN_TOKEN", "POSTGRES_PASSWORD", "REDIS_PASSWORD", "SECRET_KEY_BASE"} {
+    if _, exists := os.LookupEnv(key); exists { fmt.Print("secret-leaked:", key); return }
+  }
+  for _, path := range []string{"/api/environment", "/var/run/docker.sock"} {
+    if _, err := os.Stat(path); err == nil { fmt.Print("host-path-leaked:", path); return }
+  }
+  fmt.Print("sandbox-isolated")
+}
+`)
+  expect(isolation.response.status(), isolation.text).toBe(200)
+  expect(JSON.parse(isolation.text)).toMatchObject({ status: 'accepted', stdout: 'sandbox-isolated' })
+
+  const cpu = await run(`package main
+func main() { for {} }
+`)
+  expect(cpu.response.status(), cpu.text).toBe(200)
+  expect(JSON.parse(cpu.text)).toMatchObject({ status: 'time_limit' })
+
+  const wall = await run(`package main
+import "time"
+func main() { time.Sleep(10 * time.Second) }
+`)
+  expect(wall.response.status(), wall.text).toBe(200)
+  expect(JSON.parse(wall.text)).toMatchObject({ status: 'time_limit' })
+
+  const memory = await run(`package main
+import "fmt"
+func main() {
+  chunks := make([][]byte, 0, 512)
+  for index := 0; index < 512; index++ {
+    chunk := make([]byte, 1 << 20)
+    for offset := range chunk { chunk[offset] = 1 }
+    chunks = append(chunks, chunk)
+  }
+  fmt.Print("memory-unbounded:", len(chunks))
+}
+`)
+  expect(memory.response.status(), memory.text).toBe(200)
+  expect(JSON.parse(memory.text)).toMatchObject({ status: 'runtime_error' })
+  expect(memory.text).not.toContain('memory-unbounded')
+
+  const processes = await run(`package main
+import ("fmt"; "os/exec")
+func main() {
+  commands := make([]*exec.Cmd, 0, 100)
+  defer func() {
+    for _, command := range commands {
+      _ = command.Process.Kill()
+      _, _ = command.Process.Wait()
+    }
+  }()
+  for index := 0; index < 100; index++ {
+    command := exec.Command("/bin/sleep", "10")
+    if err := command.Start(); err != nil { fmt.Printf("process-blocked:%d", index); return }
+    commands = append(commands, command)
+  }
+  fmt.Print("process-unbounded")
+}
+`)
+  expect(processes.response.status(), processes.text).toBe(200)
+  const processResult = JSON.parse(processes.text) as { status: string; stdout: string }
+  expect(processResult.status).toBe('accepted')
+  expect(processResult.stdout).toMatch(/^process-blocked:\d+$/)
+  expect(Number(processResult.stdout.split(':')[1])).toBeLessThan(64)
+
+  const file = await run(`package main
+import ("fmt"; "os")
+func main() {
+  if err := os.WriteFile("oversized.bin", make([]byte, 128 << 10), 0o600); err != nil {
+    fmt.Print("file-blocked")
+    return
+  }
+  fmt.Print("file-unbounded")
+}
+`)
+  expect(file.response.status(), file.text).toBe(200)
+  expect(JSON.parse(file.text)).toMatchObject({ status: 'accepted', stdout: 'file-blocked' })
+
+  const output = await run(`package main
+import ("fmt"; "strings")
+func main() { fmt.Print(strings.Repeat("x", 128 << 10)) }
+`)
+  expect(output.response.status(), output.text).toBe(503)
+  expect(output.text.length).toBeLessThan(1024)
+  expect(JSON.parse(output.text)).toMatchObject({ code: 'runner_unavailable' })
+
+  const oversizedSource = await run('x'.repeat(32 * 1024 + 1))
+  expect(oversizedSource.response.status(), oversizedSource.text).toBe(400)
+  expect(JSON.parse(oversizedSource.text)).toMatchObject({ code: 'practice_run_invalid' })
+
+  let rateLimited: { status: number; retryAfter: string | undefined; text: string } | undefined
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const response = await page.context().request.post(`${apiURL}/api/v1/practice/spike/run`, {
+      headers: { Authorization: authorization },
+      data: { source: '', stdin: '' },
+    })
+    const text = await response.text()
+    if (response.status() === 429) {
+      rateLimited = {
+        status: response.status(),
+        retryAfter: response.headers()['retry-after'],
+        text,
+      }
+      break
+    }
+    expect(response.status(), text).toBe(400)
+  }
+  expect(rateLimited?.status).toBe(429)
+  expect(Number(rateLimited?.retryAfter)).toBeGreaterThanOrEqual(1)
+  expect(JSON.parse(rateLimited?.text ?? '{}')).toMatchObject({ code: 'practice_rate_limited' })
 })
 
 test('profile persists preferences and stores a private avatar', async ({ page }) => {
@@ -167,7 +435,9 @@ test('admin route is visible and independently authorized by the API', async ({ 
   await page.getByRole('link', { name: 'Админ' }).click()
   await expect(page.getByRole('heading', { name: 'Управление платформой' })).toBeVisible()
   await expect(page.getByText('Access verified')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Публикация урока' })).toBeVisible()
+  const lessonEditor = page.getByRole('region', { name: 'Публикация урока' })
+  await expect(lessonEditor).toBeVisible()
+  await expect(lessonEditor.getByText('REV 1', { exact: true })).toBeVisible()
   await expectNoAccessibilityViolations(page)
   await expect(page).toHaveScreenshot('admin.png', {
     fullPage: true,
@@ -178,9 +448,12 @@ test('admin route is visible and independently authorized by the API', async ({ 
 
 test('admin publishes a preview and the student reads only the published lesson', async ({ browser, page }) => {
   const marker = 'E2E опубликованная редакция'
+  const tableMarker = 'goroutine'
   let studentLoggedIn = false
   const studentContext = await browser.newContext()
   const studentPage = await studentContext.newPage()
+  await page.route('https://www.youtube-nocookie.com/**', (route) => route.abort())
+  await studentPage.route('https://www.youtube-nocookie.com/**', (route) => route.abort())
 
   async function publishSummary(summary: string) {
     const editor = page.getByRole('region', { name: 'Публикация урока' })
@@ -190,6 +463,12 @@ test('admin publishes a preview and the student reads only the published lesson'
     await editor.getByRole('button', { name: 'Открыть preview' }).click()
     await expect(editor.getByText('Preview готов. Проверьте его перед публикацией.')).toBeVisible()
     await expect(editor.getByText(summary, { exact: true })).toBeVisible()
+    await expect(editor.locator('.admin-preview table')).toContainText(tableMarker)
+    await expect(editor.locator('.admin-preview iframe')).toHaveAttribute(
+      'src',
+      'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    )
+    await expect(editor.locator('.admin-preview img')).toHaveAttribute('alt', 'content-diagram')
     await editor.getByRole('button', { name: 'Опубликовать' }).click()
     await expect(editor.getByText(/Опубликована версия \d+\./)).toBeVisible()
   }
@@ -197,9 +476,41 @@ test('admin publishes a preview and the student reads only the published lesson'
   try {
     await login(page, admin)
     await page.goto('/admin')
+    const tree = page.getByRole('region', { name: 'Дерево курса' })
+    await tree.getByRole('button', { name: '+ РАЗДЕЛ' }).click()
+    const newSection = tree.locator('.admin-tree-section').last()
+    await newSection.getByRole('button', { name: '+ МОДУЛЬ' }).click()
+    await newSection.getByRole('button', { name: '+ УРОК' }).click()
+    await tree.getByRole('button', { name: 'Сохранить дерево' }).click()
+    await expect(tree.getByText('Дерево курса сохранено.')).toBeVisible()
+    await expect(tree.getByRole('button', { name: 'Новый урок' })).toBeVisible()
+
     const editor = page.getByRole('region', { name: 'Публикация урока' })
     const summary = editor.getByLabel('Краткое описание')
     await expect(summary).toBeVisible()
+    const blockTools = editor.getByRole('group', { name: 'Добавить блок' })
+    await blockTools.getByRole('button', { name: 'Table' }).click()
+    const tableBlock = editor.locator('.admin-block-card').last()
+    await tableBlock.getByLabel('Таблица (Markdown)').fill(
+      `| Go | C# |\n| --- | --- |\n| ${tableMarker} | Task |`,
+    )
+    await blockTools.getByRole('button', { name: 'YouTube' }).click()
+    const videoBlock = editor.locator('.admin-block-card').last()
+    await videoBlock.getByLabel('Безопасная YouTube-ссылка').fill(
+      'https://youtu.be/dQw4w9WgXcQ',
+    )
+    await blockTools.getByRole('button', { name: 'Image' }).click()
+    const imageBlock = editor.locator('.admin-block-card').last()
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    )
+    await imageBlock.locator('input[type="file"]').setInputFiles({
+      name: 'content-diagram.png',
+      mimeType: 'image/png',
+      buffer: png,
+    })
+    await expect(imageBlock).toContainText('ASSET / content-asset-')
     await publishSummary(marker)
 
     await login(studentPage)
@@ -214,6 +525,12 @@ test('admin publishes a preview and the student reads only the published lesson'
     await studentPage.getByRole('link', { name: 'Открыть урок' }).click()
     await expect(studentPage).toHaveURL(/\/course\/lessons\/first-go-file$/)
     await expect(studentPage.getByText(marker, { exact: true })).toBeVisible()
+    await expect(studentPage.locator('.lesson-block--table')).toContainText(tableMarker)
+    await expect(studentPage.locator('.lesson-block--video iframe')).toHaveAttribute(
+      'src',
+      'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    )
+    await expect(studentPage.getByAltText('content-diagram')).toBeVisible()
     await expect(studentPage.locator('.lesson-block--comparison')).toHaveAttribute('open', '')
     await expectNoAccessibilityViolations(studentPage)
 

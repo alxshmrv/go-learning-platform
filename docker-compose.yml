@@ -21,6 +21,67 @@ x-keycloak-environment: &keycloak-environment
   KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-platform-admin}
   KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-local-keycloak-admin-password}
 
+x-judge0-environment: &judge0-environment
+  JUDGE0_TELEMETRY_ENABLE: "false"
+  ENABLE_WAIT_RESULT: "false"
+  ENABLE_COMPILER_OPTIONS: "false"
+  ENABLE_COMMAND_LINE_ARGUMENTS: "false"
+  ENABLE_SUBMISSION_DELETE: "false"
+  ENABLE_BATCHED_SUBMISSIONS: "false"
+  ENABLE_CALLBACKS: "false"
+  # Additional files are accepted only on the authenticated internal Judge0
+  # network. The API creates a bounded root-only ZIP from validated task files.
+  ENABLE_ADDITIONAL_FILES: "true"
+  SUBMISSION_CACHE_DURATION: "0"
+  USE_DOCS_AS_HOMEPAGE: "false"
+  COUNT: "1"
+  MAX_QUEUE_SIZE: "16"
+  AUTHN_HEADER: X-Auth-Token
+  AUTHN_TOKEN: ${JUDGE0_AUTH_TOKEN:-local-judge0-auth-token}
+  REDIS_HOST: platform-judge0-redis
+  REDIS_PASSWORD: ${JUDGE0_REDIS_PASSWORD:-local-judge0-redis-password}
+  POSTGRES_HOST: platform-judge0-postgres
+  POSTGRES_DB: judge0
+  POSTGRES_USER: judge0
+  POSTGRES_PASSWORD: ${JUDGE0_POSTGRES_PASSWORD:-local-judge0-postgres-password}
+  CPU_TIME_LIMIT: "2"
+  MAX_CPU_TIME_LIMIT: "2"
+  CPU_EXTRA_TIME: "1"
+  MAX_CPU_EXTRA_TIME: "1"
+  WALL_TIME_LIMIT: "5"
+  MAX_WALL_TIME_LIMIT: "5"
+  MEMORY_LIMIT: "256000"
+  MAX_MEMORY_LIMIT: "256000"
+  STACK_LIMIT: "64000"
+  MAX_STACK_LIMIT: "64000"
+  MAX_PROCESSES_AND_OR_THREADS: "64"
+  MAX_MAX_PROCESSES_AND_OR_THREADS: "64"
+  ENABLE_PER_PROCESS_AND_THREAD_TIME_LIMIT: "false"
+  ALLOW_ENABLE_PER_PROCESS_AND_THREAD_TIME_LIMIT: "false"
+  ENABLE_PER_PROCESS_AND_THREAD_MEMORY_LIMIT: "false"
+  ALLOW_ENABLE_PER_PROCESS_AND_THREAD_MEMORY_LIMIT: "false"
+  MAX_FILE_SIZE: "64"
+  MAX_MAX_FILE_SIZE: "64"
+  # Compilation has a separate, host-controlled sandbox budget. These values
+  # are not accepted from the platform request and do not raise student limits.
+  PLATFORM_COMPILER_CPU_TIME_LIMIT: "30"
+  PLATFORM_COMPILER_WALL_TIME_LIMIT: "60"
+  PLATFORM_COMPILER_MEMORY_LIMIT: "1048576"
+  PLATFORM_COMPILER_STACK_LIMIT: "64000"
+  PLATFORM_COMPILER_PROCESS_LIMIT: "128"
+  PLATFORM_COMPILER_MAX_FILE_SIZE: "32768"
+  NUMBER_OF_RUNS: "1"
+  MAX_NUMBER_OF_RUNS: "1"
+  MAX_EXTRACT_SIZE: "1024"
+  ALLOW_ENABLE_NETWORK: "false"
+  ENABLE_NETWORK: "false"
+  RAILS_SERVER_PROCESSES: "1"
+  SECRET_KEY_BASE: ${JUDGE0_SECRET_KEY_BASE:-local-judge0-secret-key-base}
+
+x-judge0-runtime: &judge0-runtime
+  image: go-learning-platform-judge0:1.13.1-go1.26.5-isolate2.2.1
+  platform: linux/amd64
+
 services:
   platform-postgres:
     image: postgres:18.4-alpine3.23@sha256:996d0920e4ff9df1fc19dacb904492f3c1ec0ec1cc338f0ad7123be7731c5f5e
@@ -152,6 +213,71 @@ services:
         condition: service_healthy
     restart: "no"
 
+  platform-judge0-postgres:
+    image: postgres:16.2-alpine@sha256:951bfda460300925caa3949eaa092ba022e9aec191bbea9056a39e2382260b27
+    environment:
+      POSTGRES_DB: judge0
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD: ${JUDGE0_POSTGRES_PASSWORD:-local-judge0-postgres-password}
+    volumes:
+      - platform-judge0-postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U judge0 -d judge0"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  platform-judge0-redis:
+    image: redis:7.2.4-alpine@sha256:c8bb255c3559b3e458766db810aa7b3c7af1235b204cfdb304e79ff388fe1a5a
+    command: ["sh", "-c", "exec redis-server --appendonly no --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${JUDGE0_REDIS_PASSWORD:-local-judge0-redis-password}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 3s
+
+  platform-judge0-server:
+    <<: *judge0-runtime
+    build:
+      context: ./infrastructure/judge0
+    environment: *judge0-environment
+    depends_on:
+      platform-judge0-postgres:
+        condition: service_healthy
+      platform-judge0-redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/2358; printf 'GET /system_info HTTP/1.0\\r\\nX-Auth-Token: %s\\r\\n\\r\\n' \"$$AUTHN_TOKEN\" >&3; grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  platform-judge0-workers:
+    <<: *judge0-runtime
+    command: ["bash", "./scripts/platform-workers"]
+    environment: *judge0-environment
+    volumes:
+      - ./infrastructure/judge0/workers:/api/scripts/platform-workers:ro
+    privileged: true
+    depends_on:
+      platform-judge0-server:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "bash", "-c", "test -s /run/isolate/cgroup && pgrep -f 'rake resque:work' >/dev/null && curl --fail --silent --show-error --header \"$$AUTHN_HEADER: $$AUTHN_TOKEN\" http://platform-judge0-server:2358/workers | grep -Eq '\"available\":[[:space:]]*[1-9]' "]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
   platform-api:
     build:
       context: ./backend
@@ -166,6 +292,17 @@ services:
       S3_ACCESS_KEY: ${MINIO_ROOT_USER:-platform-minio}
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-local-minio-password}
       S3_BUCKET: ${S3_BUCKET:-platform-private}
+      JUDGE0_URL: http://platform-judge0-server:2358
+      JUDGE0_AUTH_TOKEN: ${JUDGE0_AUTH_TOKEN:-local-judge0-auth-token}
+      JUDGE0_LANGUAGE_ID: "60"
+      JUDGE0_LANGUAGE_NAME: Go (1.26.5)
+      JUDGE0_TIMEOUT: 20s
+      JUDGE0_POLL_INTERVAL: 100ms
+      PRACTICE_RATE_USER_BURST: "12"
+      PRACTICE_RATE_USER_REFILL_INTERVAL: 5s
+      PRACTICE_RATE_IP_BURST: "60"
+      PRACTICE_RATE_IP_REFILL_INTERVAL: 1s
+      PRACTICE_RATE_MAX_ENTRIES: "10000"
     ports:
       - "127.0.0.1:5200:5200"
     depends_on:
@@ -175,6 +312,8 @@ services:
         condition: service_completed_successfully
       platform-minio-bootstrap:
         condition: service_completed_successfully
+      platform-judge0-workers:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:5200/health/ready"]
@@ -206,3 +345,4 @@ services:
 volumes:
   platform-postgres-data:
   platform-minio-data:
+  platform-judge0-postgres-data:

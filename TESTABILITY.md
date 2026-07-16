@@ -612,7 +612,7 @@ npm run test:e2e
 
 ### Stage 2A — Content spine
 
-Добавить до объявления Stage 2A complete:
+Обязательства Stage 2A, закрытые текущим baseline:
 
 - unit tests transitions `draft → preview`, edit-after-preview и publish preconditions;
 - PostgreSQL integration clean/upgrade migrations, atomic draft replacement, immutable v1 после v2 и transaction rollback;
@@ -626,9 +626,11 @@ npm run test:e2e
 
 Spike после Stage 2A требует controlled Judge0 contract server и одного full-stack stdout smoke. Он не заменяет Stage 3 hidden-data, limits, persistence и resource-isolation evidence.
 
+**Текущий evidence:** adapter contract server проверяет auth, fixed limits, bounded polling/output, cancellation, redirect rejection и worker readiness; disposable Compose E2E выполняет один реальный isolated stdout run через PKCE/browser/API. Это закрыло первоначальный spike; Stage 3A отдельно закрепил текущий toolchain и resource/security matrix.
+
 ### Stage 2B — Content platform completion
 
-Добавить до объявления полного Stage 2 complete:
+Обязательства Stage 2B, закрытые текущим baseline:
 
 - unit tests status transitions, ordering и immutable versions;
 - PostgreSQL integration ordering и расширенных content operations;
@@ -638,18 +640,15 @@ Spike после Stage 2A требует controlled Judge0 contract server и о
 - Playwright journey `admin draft → preview → publish → student reads`;
 - visual/accessibility baselines lesson и admin editor.
 
+**Текущий evidence:** Stage 2B obligations закрыты unit/HTTP/PostgreSQL/component tests и disposable Playwright journey с atomic tree create, Markdown/table preview, private image, sandboxed YouTube, immutable publish и student read. E2E reset очищает и PostgreSQL metadata, и MinIO lesson-image prefix.
+
 ### Stage 3 — Practice
 
-Добавить:
+**Stage 3A Runner hardening evidence закрыт:** exact adapter contract проверяет toolchain identity, fixed CPU/wall/memory/process/file/network request, bounded output, caller cancellation во время polling и in-flight request, dependency timeout и stale worker/language readiness. HTTP/unit tests проверяют verified-sub/direct-peer rate policy, `Retry-After`, bounded fail-closed registry, input/output sanitizer и отсутствие upstream detail. Disposable Compose E2E выполняет официальный Go 1.26.5 и доказывает network/secret/host isolation, CPU, wall, memory, process, file, output/source limits и rate limiting через реальный PKCE/API/Judge0 flow.
 
-- practice/progress invariants и attempts aggregation;
-- Judge0 adapter contract server;
-- hidden-data leakage regressions;
-- timeout, cancellation, output/source/file limits и sanitizer tests;
-- autosave debounce/flush/reload component tests;
-- Monaco lifecycle tests;
-- Playwright stdout, compile error, timeout, hidden tests и solution/completion journeys;
-- resource isolation smoke в Compose.
+**Stage 3B Practice evidence закрыт:** domain tests проверяют exact published version/file set, carry-forward совпадающих paths, Run без attempt, Test с aggregate attempts, sticky completion, `solutionViewed` и sanitization hidden diagnostics. HTTP contracts фиксируют `409` stale version и отсутствие solution/hidden checks в student/admin read payload; PostgreSQL integration проверяет immutable task publication, rollback и один mutable latest state. Judge0 contracts покрывают multi-file ZIP, internal stdout comparison, injected Go tests и `go/format`. Vue component tests проверяют serialized debounce/flush, reload state, operation semantics и Monaco model disposal. Disposable Playwright journey выполняет stdout и hidden Go test tasks через real Judge0, подтверждает reload persistence, Format/Run/Test/Solution, sticky completion и отсутствие hidden path/source во всех перехваченных browser payloads.
+
+На ARM developer hosts E2E override даёт только emulated amd64 compiler `60 CPU s / 90 wall s`; base/production compiler остаётся `30/60`, а student runtime во всех profiles — `2/5`. Это test-environment allowance, не ослабление исполняемого student sandbox.
 
 ### Stage 4 — Progress
 

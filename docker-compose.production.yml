@@ -78,12 +78,59 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
 
+  platform-judge0-postgres:
+    environment:
+      POSTGRES_PASSWORD: ${JUDGE0_POSTGRES_PASSWORD:?JUDGE0_POSTGRES_PASSWORD is required}
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  platform-judge0-redis:
+    environment:
+      REDIS_PASSWORD: ${JUDGE0_REDIS_PASSWORD:?JUDGE0_REDIS_PASSWORD is required}
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  platform-judge0-server:
+    environment:
+      AUTHN_TOKEN: ${JUDGE0_AUTH_TOKEN:?JUDGE0_AUTH_TOKEN is required}
+      REDIS_PASSWORD: ${JUDGE0_REDIS_PASSWORD:?JUDGE0_REDIS_PASSWORD is required}
+      POSTGRES_PASSWORD: ${JUDGE0_POSTGRES_PASSWORD:?JUDGE0_POSTGRES_PASSWORD is required}
+      SECRET_KEY_BASE: ${JUDGE0_SECRET_KEY_BASE:?JUDGE0_SECRET_KEY_BASE is required}
+    restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+
+  platform-judge0-workers:
+    environment:
+      AUTHN_TOKEN: ${JUDGE0_AUTH_TOKEN:?JUDGE0_AUTH_TOKEN is required}
+      REDIS_PASSWORD: ${JUDGE0_REDIS_PASSWORD:?JUDGE0_REDIS_PASSWORD is required}
+      POSTGRES_PASSWORD: ${JUDGE0_POSTGRES_PASSWORD:?JUDGE0_POSTGRES_PASSWORD is required}
+      SECRET_KEY_BASE: ${JUDGE0_SECRET_KEY_BASE:?JUDGE0_SECRET_KEY_BASE is required}
+    restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 2048M
+
   platform-api:
     environment:
       DATABASE_URL: postgres://platform_app:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}@platform-postgres:5432/platform?sslmode=disable
       OIDC_ISSUER_URL: ${KEYCLOAK_PUBLIC_URL:?KEYCLOAK_PUBLIC_URL is required}/realms/platform
       S3_ACCESS_KEY: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required}
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+      JUDGE0_AUTH_TOKEN: ${JUDGE0_AUTH_TOKEN:?JUDGE0_AUTH_TOKEN is required}
     ports: !reset []
     restart: always
     read_only: true

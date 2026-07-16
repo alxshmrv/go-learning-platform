@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import gopherAdmin from '@/assets/brand/gopher-admin.png'
 import { useAdminSession, usePlatformReadiness } from '@/features/admin/api'
 import AdminLessonEditor from '@/features/learning/AdminLessonEditor.vue'
+import AdminCourseTreeEditor from '@/features/learning/AdminCourseTreeEditor.vue'
 import { learningErrorMessage, useAdminCourse } from '@/features/learning/api'
 import BevelPanel from '@/shared/ui/BevelPanel.vue'
 import ChromeIcon from '@/shared/ui/ChromeIcon.vue'
@@ -18,10 +19,23 @@ const session = useAdminSession()
 const readiness = usePlatformReadiness()
 const course = useAdminCourse()
 
-const firstLesson = computed(() =>
+const lessons = computed(() =>
   course.data.value?.sections.flatMap((section) =>
     section.modules.flatMap((module) => module.lessons),
-  )[0],
+  ) || [],
+)
+const selectedLessonId = ref('')
+const selectedLesson = computed(() =>
+  lessons.value.find((lesson) => lesson.id === selectedLessonId.value),
+)
+watch(
+  lessons,
+  (available) => {
+    if (!available.some((lesson) => lesson.id === selectedLessonId.value)) {
+      selectedLessonId.value = available[0]?.id || ''
+    }
+  },
+  { immediate: true },
 )
 const courseError = computed(() =>
   learningErrorMessage(course.error.value, 'Не удалось загрузить content spine.'),
@@ -40,7 +54,11 @@ const integrationStatuses = computed<
     state: readiness.isSuccess.value ? 'READY' : readiness.isError.value ? 'UNAVAILABLE' : 'CHECKING',
     tone: readiness.isSuccess.value ? 'ready' : readiness.isError.value ? 'error' : 'idle',
   },
-  { label: 'JUDGE0', state: 'NOT CONNECTED', tone: 'idle' },
+  {
+    label: 'JUDGE0 RUNNER',
+    state: readiness.isSuccess.value ? 'READY' : readiness.isError.value ? 'UNAVAILABLE' : 'CHECKING',
+    tone: readiness.isSuccess.value ? 'ready' : readiness.isError.value ? 'error' : 'idle',
+  },
 ])
 
 const sections: Array<{ icon: ChromeIconName; name: string; detail: string }> = [
@@ -57,7 +75,7 @@ const sections: Array<{ icon: ChromeIconName; name: string; detail: string }> = 
     <PageTitlePlate
       eyebrow="ADMIN CONSOLE // PROTECTED"
       title="Управление платформой"
-      description="Минимальный content flow: рабочая копия, preview и immutable publication."
+      description="Дерево курса, типизированные блоки, preview и immutable publication."
       :mascot-src="gopherAdmin"
       mascot-placement="admin"
       tone="carbon"
@@ -101,19 +119,27 @@ const sections: Array<{ icon: ChromeIconName; name: string; detail: string }> = 
         <SignalButton label="Повторить" kind="utility" @click="course.refetch()" />
       </div>
     </BevelPanel>
-    <section v-else-if="firstLesson" class="admin-content-flow" aria-label="Публикация урока">
+    <section v-else class="admin-content-flow" aria-label="Управление контентом">
       <div class="admin-content-flow__path">
-        <span>CONTENT SPINE</span>
+        <span>CONTENT PLATFORM</span>
         <strong>{{ course.data.value?.title }}</strong>
-        <small>{{ firstLesson.title }} // published v{{ firstLesson.publishedVersionNumber || 0 }}</small>
+        <small>tree rev {{ course.data.value?.revision || 0 }} // {{ lessons.length }} lessons</small>
       </div>
-      <AdminLessonEditor :lesson-id="firstLesson.id" />
+      <BevelPanel tone="light">
+        <AdminCourseTreeEditor
+          v-if="course.data.value"
+          :course="course.data.value"
+          @select-lesson="selectedLessonId = $event"
+          @reload="course.refetch()"
+        />
+      </BevelPanel>
+      <AdminLessonEditor v-if="selectedLesson" :lesson-id="selectedLesson.id" />
+      <BevelPanel v-else tone="light">
+        <PanelHeader label="Выберите или создайте урок" icon="info" />
+        <div class="content-state" role="status">
+          В content spine пока нет рабочей копии урока.
+        </div>
+      </BevelPanel>
     </section>
-		<BevelPanel v-else tone="light">
-			<PanelHeader label="Урок для редактирования не найден" icon="info" />
-			<div class="content-state" role="status">
-				В content spine пока нет рабочей копии урока.
-			</div>
-		</BevelPanel>
   </div>
 </template>

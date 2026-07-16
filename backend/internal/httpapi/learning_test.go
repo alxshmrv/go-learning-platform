@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"platform/backend/internal/learning"
+	"platform/backend/internal/practice"
 )
 
 type testLearning struct {
@@ -19,10 +20,16 @@ type testLearning struct {
 	updateErr    error
 	previewErr   error
 	publishErr   error
+	treeErr      error
+	markdownErr  error
+	uploadErr    error
+	openErr      error
 	lastRevision int32
 	updateCalls  int
 	previewCalls int
 	publishCalls int
+	treeCalls    int
+	uploadCalls  int
 }
 
 func (service *testLearning) PublishedCourse(context.Context) (learning.Course, error) {
@@ -83,6 +90,33 @@ func (service *testLearning) Publish(_ context.Context, _ string, revision int32
 	return service.published, service.working, nil
 }
 
+func (service *testLearning) UpdateCourseTree(_ context.Context, _ int32, course learning.Course) (learning.Course, error) {
+	service.treeCalls++
+	if service.treeErr != nil {
+		return learning.Course{}, service.treeErr
+	}
+	return course, nil
+}
+func (service *testLearning) PreviewMarkdown(source string) (string, error) {
+	if service.markdownErr != nil {
+		return "", service.markdownErr
+	}
+	return "<p>" + source + "</p>", nil
+}
+func (service *testLearning) UploadContentImage(context.Context, string, []byte) (learning.ContentAsset, error) {
+	service.uploadCalls++
+	if service.uploadErr != nil {
+		return learning.ContentAsset{}, service.uploadErr
+	}
+	return learning.ContentAsset{ID: "asset-1"}, nil
+}
+func (service *testLearning) OpenContentImage(context.Context, string) (io.ReadCloser, string, error) {
+	if service.openErr != nil {
+		return nil, "", service.openErr
+	}
+	return io.NopCloser(strings.NewReader("image")), "image/png", nil
+}
+
 func newLearningTestHandler(service *testLearning) http.Handler {
 	return NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
 		Verifier: testVerifier{}, Profiles: &testProfiles{}, Learning: service,
@@ -124,6 +158,148 @@ func TestStudentContentReturnsPublishedVersionAndNeverDraft(t *testing.T) {
 	handler.ServeHTTP(adminDraft, authenticatedRequest(http.MethodGet, "/api/v1/admin/lessons/lesson/draft", "admin-token", nil))
 	if adminDraft.Code != http.StatusOK || !strings.Contains(adminDraft.Body.String(), "SECRET DRAFT") {
 		t.Fatalf("admin draft response = %d %s", adminDraft.Code, adminDraft.Body.String())
+	}
+}
+
+func TestPublishedLessonReturnsOnlyCanonicalSafeVideoFields(t *testing.T) {
+	service := &testLearning{published: learning.LessonDocument{
+		LessonID: "lesson", Slug: "published", VersionID: "v1", Status: learning.StatusPublished,
+		VersionNumber: 1, Title: "Видео", Blocks: []learning.Block{{
+			ID: "video-1", Kind: learning.BlockVideo, VideoProvider: "youtube", VideoID: "dQw4w9WgXcQ",
+			VideoURL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+			EmbedURL: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+		}},
+	}}
+	handler := newLearningTestHandler(service)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authenticatedRequest(http.MethodGet, "/api/v1/lessons/published", "student-token", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("response = %d %s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	if !strings.Contains(body, `"videoProvider":"youtube"`) || !strings.Contains(body, `"embedUrl":"https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"`) {
+		t.Fatalf("video response = %s", body)
+	}
+	if strings.Contains(body, "iframe") || strings.Contains(body, "evil.example") {
+		t.Fatalf("video response contains untrusted embed data: %s", body)
+	}
+}
+
+func TestAdminPracticeDraftRedactsWriteOnlySolutionAndHiddenChecks(t *testing.T) {
+	service := &testLearning{working: learning.LessonDocument{
+		LessonID: "lesson", VersionID: "working", Status: learning.StatusDraft, Revision: 3, Title: "Практика",
+		Blocks: []learning.Block{{
+			ID: "practice-block", Kind: learning.BlockPractice, TaskID: "task-1", Task: &practice.TaskDraft{
+				ID: "task-1", Kind: practice.TaskGoTest, Title: "Add", Instructions: "Implement Add.",
+				Files:        []practice.FileTemplate{{Path: "main.go", Starter: "package task\n", Solution: "SOLUTION-SENTINEL"}},
+				HiddenChecks: []practice.HiddenCheck{{Kind: practice.CheckGoTest, Path: "add_test.go", Source: "HIDDEN-SENTINEL"}},
+			},
+		}},
+	}}
+	handler := newLearningTestHandler(service)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authenticatedRequest(http.MethodGet, "/api/v1/admin/lessons/lesson/draft", "admin-token", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("response = %d %s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	if strings.Contains(body, "SOLUTION-SENTINEL") || strings.Contains(body, "HIDDEN-SENTINEL") || strings.Contains(body, "add_test.go") {
+		t.Fatalf("admin draft leaked write-only practice data: %s", body)
+	}
+	if !strings.Contains(body, `"solutionConfigured":true`) || !strings.Contains(body, `"hiddenCheckCount":1`) || !strings.Contains(body, `"preserveSolutions":true`) || !strings.Contains(body, `"preserveHiddenChecks":true`) {
+		t.Fatalf("admin draft lacks sealed-field metadata: %s", body)
+	}
+}
+
+func TestStage2BAdminCommandsRequireAdminAndMapStableErrors(t *testing.T) {
+	service := &testLearning{treeErr: learning.ErrTreeConflict, markdownErr: learning.ErrInvalidMarkdown}
+	handler := newLearningTestHandler(service)
+
+	studentTree := httptest.NewRecorder()
+	studentTreeRequest := authenticatedRequest(http.MethodPut, "/api/v1/admin/course/tree", "student-token", strings.NewReader(`{"expectedRevision":1,"title":"Курс","sections":[]}`))
+	studentTreeRequest.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(studentTree, studentTreeRequest)
+	if studentTree.Code != http.StatusForbidden || service.treeCalls != 0 {
+		t.Fatalf("student tree response=%d calls=%d", studentTree.Code, service.treeCalls)
+	}
+
+	adminTree := httptest.NewRecorder()
+	adminTreeRequest := authenticatedRequest(http.MethodPut, "/api/v1/admin/course/tree", "admin-token", strings.NewReader(`{"expectedRevision":1,"title":"Курс","sections":[]}`))
+	adminTreeRequest.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(adminTree, adminTreeRequest)
+	if adminTree.Code != http.StatusConflict || !strings.Contains(adminTree.Body.String(), `"code":"course_revision_conflict"`) {
+		t.Fatalf("admin tree response=%d %s", adminTree.Code, adminTree.Body.String())
+	}
+
+	studentMarkdown := httptest.NewRecorder()
+	studentMarkdownRequest := authenticatedRequest(http.MethodPost, "/api/v1/admin/content/markdown/preview", "student-token", strings.NewReader(`{"source":"# Нет"}`))
+	studentMarkdownRequest.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(studentMarkdown, studentMarkdownRequest)
+	if studentMarkdown.Code != http.StatusForbidden {
+		t.Fatalf("student markdown response=%d", studentMarkdown.Code)
+	}
+
+	adminMarkdown := httptest.NewRecorder()
+	adminMarkdownRequest := authenticatedRequest(http.MethodPost, "/api/v1/admin/content/markdown/preview", "admin-token", strings.NewReader(`{"source":""}`))
+	adminMarkdownRequest.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(adminMarkdown, adminMarkdownRequest)
+	if adminMarkdown.Code != http.StatusBadRequest || !strings.Contains(adminMarkdown.Body.String(), `"code":"markdown_invalid"`) {
+		t.Fatalf("admin markdown response=%d %s", adminMarkdown.Code, adminMarkdown.Body.String())
+	}
+}
+
+func TestContentImagesAreAdminUploadedAndAuthenticatedStudentReadable(t *testing.T) {
+	service := &testLearning{}
+	handler := newLearningTestHandler(service)
+	png := string([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+
+	studentUpload := httptest.NewRecorder()
+	studentUploadRequest := authenticatedRequest(http.MethodPost, "/api/v1/admin/content/images", "student-token", strings.NewReader(png))
+	studentUploadRequest.Header.Set("Content-Type", "image/png")
+	handler.ServeHTTP(studentUpload, studentUploadRequest)
+	if studentUpload.Code != http.StatusForbidden || service.uploadCalls != 0 {
+		t.Fatalf("student upload response=%d calls=%d", studentUpload.Code, service.uploadCalls)
+	}
+
+	adminUpload := httptest.NewRecorder()
+	adminUploadRequest := authenticatedRequest(http.MethodPost, "/api/v1/admin/content/images", "admin-token", strings.NewReader(png))
+	adminUploadRequest.Header.Set("Content-Type", "image/png")
+	handler.ServeHTTP(adminUpload, adminUploadRequest)
+	if adminUpload.Code != http.StatusCreated || !strings.Contains(adminUpload.Body.String(), `"assetId":"asset-1"`) {
+		t.Fatalf("admin upload response=%d %s", adminUpload.Code, adminUpload.Body.String())
+	}
+
+	studentRead := httptest.NewRecorder()
+	handler.ServeHTTP(studentRead, authenticatedRequest(http.MethodGet, "/api/v1/content/images/asset-1", "student-token", nil))
+	if studentRead.Code != http.StatusOK || studentRead.Header().Get("Content-Type") != "image/png" || studentRead.Header().Get("Cache-Control") != "private, no-cache" {
+		t.Fatalf("student image response=%d headers=%v", studentRead.Code, studentRead.Header())
+	}
+
+	unauthenticated := httptest.NewRecorder()
+	handler.ServeHTTP(unauthenticated, httptest.NewRequest(http.MethodGet, "/api/v1/content/images/asset-1", nil))
+	if unauthenticated.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated image response=%d", unauthenticated.Code)
+	}
+}
+
+func TestContentImageUploadRejectsOversizedBodyBeforeService(t *testing.T) {
+	service := &testLearning{}
+	handler := newLearningTestHandler(service)
+	recorder := httptest.NewRecorder()
+	request := authenticatedRequest(
+		http.MethodPost,
+		"/api/v1/admin/content/images",
+		"admin-token",
+		strings.NewReader(strings.Repeat("x", int(learning.MaxContentImageBytes)+1)),
+	)
+	request.Header.Set("Content-Type", "image/png")
+
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusRequestEntityTooLarge || service.uploadCalls != 0 || !strings.Contains(recorder.Body.String(), `"code":"content_image_invalid"`) {
+		t.Fatalf("oversized image response=%d %s calls=%d", recorder.Code, recorder.Body.String(), service.uploadCalls)
 	}
 }
 

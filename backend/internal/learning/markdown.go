@@ -13,14 +13,15 @@ import (
 )
 
 var markdown = goldmark.New(
-	goldmark.WithExtensions(extension.Strikethrough),
+	goldmark.WithExtensions(extension.Strikethrough, extension.Table),
 )
 
 var allowedMarkdownElements = map[string]bool{
 	"a": true, "blockquote": true, "br": true, "code": true, "del": true,
 	"em": true, "h1": true, "h2": true, "h3": true, "h4": true,
 	"hr": true, "li": true, "ol": true, "p": true, "pre": true,
-	"strong": true, "ul": true,
+	"strong": true, "ul": true, "table": true, "thead": true,
+	"tbody": true, "tr": true, "th": true, "td": true,
 }
 
 func renderMarkdown(source string) (string, error) {

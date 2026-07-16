@@ -1,6 +1,6 @@
 # Go Learning Platform — MVP
 
-> **Stage 2A Content spine завершён.** MVP ещё не готов; текущая граница реализации — ограниченный Judge0 stdout risk spike, затем Stage 2B Content completion. Детальная фактическая матрица и проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
+> **Stage 2 Content platform и Stage 3 Practice завершены.** MVP ещё не готов, текущая граница реализации — Stage 4 Progress. Детальная фактическая матрица и проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
 
 ## 1. Цель MVP
 
@@ -38,7 +38,7 @@ MVP создаёт платформу и инструменты наполнен
 - Иерархия course/section/module/lesson.
 - Свободное открытие любого опубликованного урока.
 - Рекомендуемый следующий урок.
-- Блоки Markdown, code, callout, image, video, C# comparison и practice.
+- Блоки Markdown, code, callout, table, image, video, C# comparison и practice.
 - Inline practice между блоками теории.
 - Статусы Draft, Preview, Published.
 - Публикация versioned lesson.
@@ -47,7 +47,7 @@ MVP создаёт платформу и инструменты наполнен
 ### 2.3 Admin content editor
 
 - Дерево курса.
-- Создание, редактирование, перемещение и публикация разделов, модулей и уроков.
+- Создание, редактирование и перемещение разделов, модулей и уроков; публикация versioned lesson content.
 - Markdown editor с preview.
 - Создание типизированных блоков.
 - Создание задания, starter files, проверки и готового решения.
@@ -243,6 +243,8 @@ Demo content загружается отдельным local seed/test fixture �
 
 После закрытия Stage 2A выполняется ограниченный технический spike: одна stdout-задача проходит через backend `coderunner` adapter к internal-only Judge0. Spike не сохраняет progress, не вводит hidden tests, autosave, solution flow или полноценный task editor и не означает завершение Stage 3.
 
+**Статус: Complete.** Consumer-owned `practice.Runner`, concrete Judge0 adapter, bounded polling/cancellation/output mapping, internal-only Compose topology и один реальный PKCE → API → isolated Judge0 stdout smoke проверены. Следующий Stage 3A отдельно заменил bundled toolchain и доказал security/resource boundary.
+
 ### Этап 2B. Content platform completion
 
 - Course hierarchy.
@@ -253,6 +255,8 @@ Demo content загружается отдельным local seed/test fixture �
 - YouTube block.
 - Image и остальные MVP block types.
 - Markdown authoring UX.
+
+**Статус: Complete.** Atomic optimistic tree command создаёт sections/modules/lessons, переименовывает course/sections/modules и переставляет/перемещает все уровни без неоговорённого destructive delete; lesson metadata редактируется в working copy. Lesson editor поддерживает reorder и типы Markdown, code, callout, C# comparison, table, private image и allowlisted YouTube; server preview, immutable publication, authenticated image proxy и CSP проверены unit/HTTP/PostgreSQL/component/Playwright tests. Practice block остаётся Stage 3.
 
 ### Этап 3. Practice
 
@@ -265,7 +269,11 @@ Demo content загружается отдельным local seed/test fixture �
 - Solution display.
 - Security limits and rate limiting.
 
-**Prototype slice:** Monaco surface и локальный buffer реализованы только для проверки layout. Run/Format, autosave, model/versioning, Judge0 и security boundary не реализованы; этап не закрыт.
+**Stage 3A — Runner hardening: Complete.** Официальный Go `1.26.5` закреплён checksum и проверяется readiness/runtime test. Platform adapter фиксирует CPU/wall/memory/process/file/source/output limits и network off; compiler имеет отдельный host-controlled budget. Bounded user/direct-peer rate limits, cancellation propagation, safe errors и disposable Compose matrix проверяют toolchain, network/secret/host isolation, CPU, wall, memory, process, file, output, source и `429 Retry-After`.
+
+**Stage 3B — Practice model: Complete.** Practice task и его files/checks публикуются immutable versions вместе с lesson; student получает только starter/latest files и безопасное состояние. Autosave хранит один последний snapshot, Run не увеличивает attempts, Test использует server-only stdout/Go hidden checks, увеличивает aggregate attempts и делает completion sticky. Format использует `go/format`, solution открывается явно и сохраняет `solutionViewed`; unrevealed solution и hidden source отсутствуют в browser payload. Unit/HTTP/PostgreSQL/component/disposable Playwright evidence проверяет version conflict, file-set boundary, hidden-data non-leakage, reload persistence и реальный Judge0 flow.
+
+**Статус Stage 3: Complete.** Следующая продуктовая граница — Stage 4 Progress; task completion уже хранится, но lesson/course aggregation, dashboard metrics, active time, streak и achievements ещё не реализованы.
 
 ### Этап 4. Progress
 
@@ -294,7 +302,7 @@ Demo content загружается отдельным local seed/test fixture �
 - Security regression tests.
 - Resource-limit verification for Runner.
 
-**Partial foundation:** есть multi-stage Dockerfiles, nginx headers, full-service healthchecks, required-secret production override и full-stack smoke для Foundation/Identity services. Production deploy, TLS/reverse proxy, backups, external probe, Judge0 topology и Runner limits отсутствуют; этап не закрыт.
+**Partial foundation:** есть multi-stage Dockerfiles, nginx headers, full-service healthchecks, required-secret production override, internal-only hardened Judge0 topology и full-stack smoke Foundation/Identity/Content/Practice services. Runner limits/security и persisted practice acceptance Stage 3 закрыты; production deploy, TLS/reverse proxy, backups и external probe отсутствуют, поэтому этап не закрыт.
 
 ## 6. Acceptance scenarios
 

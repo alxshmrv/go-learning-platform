@@ -11,6 +11,94 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createContentAsset = `-- name: CreateContentAsset :exec
+INSERT INTO content_assets (id, object_key, content_type, byte_size)
+VALUES ($1, $2, $3, $4)
+`
+
+type CreateContentAssetParams struct {
+	ID          string `json:"id"`
+	ObjectKey   string `json:"object_key"`
+	ContentType string `json:"content_type"`
+	ByteSize    int64  `json:"byte_size"`
+}
+
+func (q *Queries) CreateContentAsset(ctx context.Context, arg CreateContentAssetParams) error {
+	_, err := q.db.Exec(ctx, createContentAsset,
+		arg.ID,
+		arg.ObjectKey,
+		arg.ContentType,
+		arg.ByteSize,
+	)
+	return err
+}
+
+const createCourseModule = `-- name: CreateCourseModule :exec
+INSERT INTO course_modules (id, section_id, title, position)
+VALUES ($1, $2, $3, $4)
+`
+
+type CreateCourseModuleParams struct {
+	ID        string `json:"id"`
+	SectionID string `json:"section_id"`
+	Title     string `json:"title"`
+	Position  int32  `json:"position"`
+}
+
+func (q *Queries) CreateCourseModule(ctx context.Context, arg CreateCourseModuleParams) error {
+	_, err := q.db.Exec(ctx, createCourseModule,
+		arg.ID,
+		arg.SectionID,
+		arg.Title,
+		arg.Position,
+	)
+	return err
+}
+
+const createCourseSection = `-- name: CreateCourseSection :exec
+INSERT INTO course_sections (id, course_id, title, position)
+VALUES ($1, $2, $3, $4)
+`
+
+type CreateCourseSectionParams struct {
+	ID       string `json:"id"`
+	CourseID string `json:"course_id"`
+	Title    string `json:"title"`
+	Position int32  `json:"position"`
+}
+
+func (q *Queries) CreateCourseSection(ctx context.Context, arg CreateCourseSectionParams) error {
+	_, err := q.db.Exec(ctx, createCourseSection,
+		arg.ID,
+		arg.CourseID,
+		arg.Title,
+		arg.Position,
+	)
+	return err
+}
+
+const createLesson = `-- name: CreateLesson :exec
+INSERT INTO lessons (id, module_id, slug, position)
+VALUES ($1, $2, $3, $4)
+`
+
+type CreateLessonParams struct {
+	ID       string `json:"id"`
+	ModuleID string `json:"module_id"`
+	Slug     string `json:"slug"`
+	Position int32  `json:"position"`
+}
+
+func (q *Queries) CreateLesson(ctx context.Context, arg CreateLessonParams) error {
+	_, err := q.db.Exec(ctx, createLesson,
+		arg.ID,
+		arg.ModuleID,
+		arg.Slug,
+		arg.Position,
+	)
+	return err
+}
+
 const createLessonBlock = `-- name: CreateLessonBlock :exec
 INSERT INTO lesson_blocks (
     id,
@@ -20,8 +108,14 @@ INSERT INTO lesson_blocks (
     title,
     body,
     language,
-    callout_tone
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    callout_tone,
+    asset_id,
+    image_alt,
+    video_provider,
+    video_id,
+    task_id,
+    task_version_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 `
 
 type CreateLessonBlockParams struct {
@@ -33,6 +127,12 @@ type CreateLessonBlockParams struct {
 	Body            string      `json:"body"`
 	Language        pgtype.Text `json:"language"`
 	CalloutTone     pgtype.Text `json:"callout_tone"`
+	AssetID         pgtype.Text `json:"asset_id"`
+	ImageAlt        pgtype.Text `json:"image_alt"`
+	VideoProvider   pgtype.Text `json:"video_provider"`
+	VideoID         pgtype.Text `json:"video_id"`
+	TaskID          pgtype.Text `json:"task_id"`
+	TaskVersionID   pgtype.Text `json:"task_version_id"`
 }
 
 func (q *Queries) CreateLessonBlock(ctx context.Context, arg CreateLessonBlockParams) error {
@@ -45,6 +145,12 @@ func (q *Queries) CreateLessonBlock(ctx context.Context, arg CreateLessonBlockPa
 		arg.Body,
 		arg.Language,
 		arg.CalloutTone,
+		arg.AssetID,
+		arg.ImageAlt,
+		arg.VideoProvider,
+		arg.VideoID,
+		arg.TaskID,
+		arg.TaskVersionID,
 	)
 	return err
 }
@@ -83,6 +189,28 @@ func (q *Queries) CreatePublishingLessonVersion(ctx context.Context, arg CreateP
 	return err
 }
 
+const createWorkingLessonVersion = `-- name: CreateWorkingLessonVersion :exec
+INSERT INTO lesson_versions (id, lesson_id, status, is_working, title, summary)
+VALUES ($1, $2, 'draft', TRUE, $3, $4)
+`
+
+type CreateWorkingLessonVersionParams struct {
+	ID       string `json:"id"`
+	LessonID string `json:"lesson_id"`
+	Title    string `json:"title"`
+	Summary  string `json:"summary"`
+}
+
+func (q *Queries) CreateWorkingLessonVersion(ctx context.Context, arg CreateWorkingLessonVersionParams) error {
+	_, err := q.db.Exec(ctx, createWorkingLessonVersion,
+		arg.ID,
+		arg.LessonID,
+		arg.Title,
+		arg.Summary,
+	)
+	return err
+}
+
 const deleteLessonBlocks = `-- name: DeleteLessonBlocks :exec
 DELETE FROM lesson_blocks
 WHERE lesson_version_id = $1
@@ -108,6 +236,31 @@ func (q *Queries) FinishPublishingLessonVersion(ctx context.Context, id string) 
 	var published_at pgtype.Timestamptz
 	err := row.Scan(&published_at)
 	return published_at, err
+}
+
+const getContentAsset = `-- name: GetContentAsset :one
+SELECT id, object_key, content_type, byte_size
+FROM content_assets
+WHERE id = $1
+`
+
+type GetContentAssetRow struct {
+	ID          string `json:"id"`
+	ObjectKey   string `json:"object_key"`
+	ContentType string `json:"content_type"`
+	ByteSize    int64  `json:"byte_size"`
+}
+
+func (q *Queries) GetContentAsset(ctx context.Context, id string) (GetContentAssetRow, error) {
+	row := q.db.QueryRow(ctx, getContentAsset, id)
+	var i GetContentAssetRow
+	err := row.Scan(
+		&i.ID,
+		&i.ObjectKey,
+		&i.ContentType,
+		&i.ByteSize,
+	)
+	return i, err
 }
 
 const getPublishedLessonBySlug = `-- name: GetPublishedLessonBySlug :one
@@ -298,6 +451,7 @@ SELECT
     c.id AS course_id,
     c.slug AS course_slug,
     c.title AS course_title,
+    c.revision AS course_revision,
     s.id AS section_id,
     s.title AS section_title,
     s.position AS section_position,
@@ -314,38 +468,39 @@ SELECT
     working.summary AS working_summary,
     published.version_number AS published_version_number
 FROM courses c
-JOIN course_sections s ON s.course_id = c.id
-JOIN course_modules m ON m.section_id = s.id
-JOIN lessons l ON l.module_id = m.id
-JOIN lesson_versions working ON working.lesson_id = l.id AND working.is_working
+LEFT JOIN course_sections s ON s.course_id = c.id
+LEFT JOIN course_modules m ON m.section_id = s.id
+LEFT JOIN lessons l ON l.module_id = m.id
+LEFT JOIN lesson_versions working ON working.lesson_id = l.id AND working.is_working
 LEFT JOIN LATERAL (
     SELECT version_number
     FROM lesson_versions
     WHERE lesson_id = l.id AND status = 'published'
     ORDER BY version_number DESC
     LIMIT 1
-) published ON TRUE
-ORDER BY c.position, s.position, m.position, l.position
+) published ON l.id IS NOT NULL
+ORDER BY c.position, s.position NULLS LAST, m.position NULLS LAST, l.position NULLS LAST
 `
 
 type ListAdminCourseRowsRow struct {
 	CourseID               string      `json:"course_id"`
 	CourseSlug             string      `json:"course_slug"`
 	CourseTitle            string      `json:"course_title"`
-	SectionID              string      `json:"section_id"`
-	SectionTitle           string      `json:"section_title"`
-	SectionPosition        int32       `json:"section_position"`
-	ModuleID               string      `json:"module_id"`
-	ModuleTitle            string      `json:"module_title"`
-	ModulePosition         int32       `json:"module_position"`
-	LessonID               string      `json:"lesson_id"`
-	LessonSlug             string      `json:"lesson_slug"`
-	LessonPosition         int32       `json:"lesson_position"`
-	WorkingVersionID       string      `json:"working_version_id"`
-	WorkingStatus          string      `json:"working_status"`
-	WorkingRevision        int32       `json:"working_revision"`
-	WorkingTitle           string      `json:"working_title"`
-	WorkingSummary         string      `json:"working_summary"`
+	CourseRevision         int32       `json:"course_revision"`
+	SectionID              pgtype.Text `json:"section_id"`
+	SectionTitle           pgtype.Text `json:"section_title"`
+	SectionPosition        pgtype.Int4 `json:"section_position"`
+	ModuleID               pgtype.Text `json:"module_id"`
+	ModuleTitle            pgtype.Text `json:"module_title"`
+	ModulePosition         pgtype.Int4 `json:"module_position"`
+	LessonID               pgtype.Text `json:"lesson_id"`
+	LessonSlug             pgtype.Text `json:"lesson_slug"`
+	LessonPosition         pgtype.Int4 `json:"lesson_position"`
+	WorkingVersionID       pgtype.Text `json:"working_version_id"`
+	WorkingStatus          pgtype.Text `json:"working_status"`
+	WorkingRevision        pgtype.Int4 `json:"working_revision"`
+	WorkingTitle           pgtype.Text `json:"working_title"`
+	WorkingSummary         pgtype.Text `json:"working_summary"`
 	PublishedVersionNumber pgtype.Int4 `json:"published_version_number"`
 }
 
@@ -362,6 +517,7 @@ func (q *Queries) ListAdminCourseRows(ctx context.Context) ([]ListAdminCourseRow
 			&i.CourseID,
 			&i.CourseSlug,
 			&i.CourseTitle,
+			&i.CourseRevision,
 			&i.SectionID,
 			&i.SectionTitle,
 			&i.SectionPosition,
@@ -398,21 +554,45 @@ SELECT
     body,
     language,
     callout_tone,
+    asset_id,
+    image_alt,
+    video_provider,
+    video_id,
+    task_id,
+    task_version_id,
     created_at
 FROM lesson_blocks
 WHERE lesson_version_id = $1
 ORDER BY position
 `
 
-func (q *Queries) ListLessonBlocks(ctx context.Context, lessonVersionID string) ([]LessonBlock, error) {
+type ListLessonBlocksRow struct {
+	ID              string             `json:"id"`
+	LessonVersionID string             `json:"lesson_version_id"`
+	Position        int32              `json:"position"`
+	Kind            string             `json:"kind"`
+	Title           pgtype.Text        `json:"title"`
+	Body            string             `json:"body"`
+	Language        pgtype.Text        `json:"language"`
+	CalloutTone     pgtype.Text        `json:"callout_tone"`
+	AssetID         pgtype.Text        `json:"asset_id"`
+	ImageAlt        pgtype.Text        `json:"image_alt"`
+	VideoProvider   pgtype.Text        `json:"video_provider"`
+	VideoID         pgtype.Text        `json:"video_id"`
+	TaskID          pgtype.Text        `json:"task_id"`
+	TaskVersionID   pgtype.Text        `json:"task_version_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListLessonBlocks(ctx context.Context, lessonVersionID string) ([]ListLessonBlocksRow, error) {
 	rows, err := q.db.Query(ctx, listLessonBlocks, lessonVersionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []LessonBlock{}
+	items := []ListLessonBlocksRow{}
 	for rows.Next() {
-		var i LessonBlock
+		var i ListLessonBlocksRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.LessonVersionID,
@@ -422,6 +602,12 @@ func (q *Queries) ListLessonBlocks(ctx context.Context, lessonVersionID string) 
 			&i.Body,
 			&i.Language,
 			&i.CalloutTone,
+			&i.AssetID,
+			&i.ImageAlt,
+			&i.VideoProvider,
+			&i.VideoID,
+			&i.TaskID,
+			&i.TaskVersionID,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -439,6 +625,7 @@ SELECT
     c.id AS course_id,
     c.slug AS course_slug,
     c.title AS course_title,
+    c.revision AS course_revision,
     s.id AS section_id,
     s.title AS section_title,
     s.position AS section_position,
@@ -470,6 +657,7 @@ type ListPublishedCourseRowsRow struct {
 	CourseID        string      `json:"course_id"`
 	CourseSlug      string      `json:"course_slug"`
 	CourseTitle     string      `json:"course_title"`
+	CourseRevision  int32       `json:"course_revision"`
 	SectionID       string      `json:"section_id"`
 	SectionTitle    string      `json:"section_title"`
 	SectionPosition int32       `json:"section_position"`
@@ -498,6 +686,7 @@ func (q *Queries) ListPublishedCourseRows(ctx context.Context) ([]ListPublishedC
 			&i.CourseID,
 			&i.CourseSlug,
 			&i.CourseTitle,
+			&i.CourseRevision,
 			&i.SectionID,
 			&i.SectionTitle,
 			&i.SectionPosition,
@@ -591,6 +780,139 @@ func (q *Queries) ResetWorkingLessonAfterPublish(ctx context.Context, id string)
 	var revision int32
 	err := row.Scan(&revision)
 	return revision, err
+}
+
+const shiftCourseModulePositions = `-- name: ShiftCourseModulePositions :exec
+UPDATE course_modules
+SET position = position + 1000000
+WHERE section_id IN (SELECT id FROM course_sections WHERE course_id = $1)
+`
+
+func (q *Queries) ShiftCourseModulePositions(ctx context.Context, courseID string) error {
+	_, err := q.db.Exec(ctx, shiftCourseModulePositions, courseID)
+	return err
+}
+
+const shiftCourseSectionPositions = `-- name: ShiftCourseSectionPositions :exec
+UPDATE course_sections
+SET position = position + 1000000
+WHERE course_id = $1
+`
+
+func (q *Queries) ShiftCourseSectionPositions(ctx context.Context, courseID string) error {
+	_, err := q.db.Exec(ctx, shiftCourseSectionPositions, courseID)
+	return err
+}
+
+const shiftLessonPositions = `-- name: ShiftLessonPositions :exec
+UPDATE lessons
+SET position = position + 1000000
+WHERE module_id IN (
+    SELECT m.id
+    FROM course_modules m
+    JOIN course_sections s ON s.id = m.section_id
+    WHERE s.course_id = $1
+)
+`
+
+func (q *Queries) ShiftLessonPositions(ctx context.Context, courseID string) error {
+	_, err := q.db.Exec(ctx, shiftLessonPositions, courseID)
+	return err
+}
+
+const updateCourseModule = `-- name: UpdateCourseModule :one
+UPDATE course_modules
+SET section_id = $2, title = $3, position = $4, updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING id
+`
+
+type UpdateCourseModuleParams struct {
+	ID        string `json:"id"`
+	SectionID string `json:"section_id"`
+	Title     string `json:"title"`
+	Position  int32  `json:"position"`
+}
+
+func (q *Queries) UpdateCourseModule(ctx context.Context, arg UpdateCourseModuleParams) (string, error) {
+	row := q.db.QueryRow(ctx, updateCourseModule,
+		arg.ID,
+		arg.SectionID,
+		arg.Title,
+		arg.Position,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const updateCourseSection = `-- name: UpdateCourseSection :one
+UPDATE course_sections
+SET title = $2, position = $3, updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING id
+`
+
+type UpdateCourseSectionParams struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Position int32  `json:"position"`
+}
+
+func (q *Queries) UpdateCourseSection(ctx context.Context, arg UpdateCourseSectionParams) (string, error) {
+	row := q.db.QueryRow(ctx, updateCourseSection, arg.ID, arg.Title, arg.Position)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const updateCourseTreeRevision = `-- name: UpdateCourseTreeRevision :one
+UPDATE courses
+SET
+    title = $2,
+    revision = revision + 1,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = $1 AND revision = $3
+RETURNING revision
+`
+
+type UpdateCourseTreeRevisionParams struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Revision int32  `json:"revision"`
+}
+
+func (q *Queries) UpdateCourseTreeRevision(ctx context.Context, arg UpdateCourseTreeRevisionParams) (int32, error) {
+	row := q.db.QueryRow(ctx, updateCourseTreeRevision, arg.ID, arg.Title, arg.Revision)
+	var revision int32
+	err := row.Scan(&revision)
+	return revision, err
+}
+
+const updateLessonPlacement = `-- name: UpdateLessonPlacement :one
+UPDATE lessons
+SET module_id = $2, position = $3, updated_at = CURRENT_TIMESTAMP
+WHERE id = $1 AND slug = $4
+RETURNING id
+`
+
+type UpdateLessonPlacementParams struct {
+	ID       string `json:"id"`
+	ModuleID string `json:"module_id"`
+	Position int32  `json:"position"`
+	Slug     string `json:"slug"`
+}
+
+func (q *Queries) UpdateLessonPlacement(ctx context.Context, arg UpdateLessonPlacementParams) (string, error) {
+	row := q.db.QueryRow(ctx, updateLessonPlacement,
+		arg.ID,
+		arg.ModuleID,
+		arg.Position,
+		arg.Slug,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const updateWorkingLesson = `-- name: UpdateWorkingLesson :one

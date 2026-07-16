@@ -17,6 +17,7 @@ import (
 
 	"platform/backend/internal/auth"
 	"platform/backend/internal/learning"
+	"platform/backend/internal/practice"
 	"platform/backend/internal/profile"
 )
 
@@ -42,13 +43,29 @@ type LearningService interface {
 	UpdateWorkingLesson(context.Context, string, int32, string, string, []learning.Block) (learning.LessonDocument, error)
 	Preview(context.Context, string, int32) (learning.LessonDocument, error)
 	Publish(context.Context, string, int32) (learning.LessonDocument, learning.LessonDocument, error)
+	UpdateCourseTree(context.Context, int32, learning.Course) (learning.Course, error)
+	PreviewMarkdown(string) (string, error)
+	UploadContentImage(context.Context, string, []byte) (learning.ContentAsset, error)
+	OpenContentImage(context.Context, string) (io.ReadCloser, string, error)
+}
+
+type PracticeService interface {
+	Task(context.Context, string, string) (practice.Task, error)
+	Save(context.Context, string, string, string, []practice.File) (practice.TaskState, error)
+	RunTask(context.Context, string, string, string, []practice.File, string) (practice.Result, practice.TaskState, error)
+	TestTask(context.Context, string, string, string, []practice.File) (practice.Result, practice.TaskState, error)
+	FormatTask(context.Context, string, string, string, []practice.File) ([]practice.File, practice.TaskState, error)
+	ViewSolution(context.Context, string, string, string) (practice.Solution, error)
+	RunSpike(context.Context, string, string) (practice.RunResult, error)
 }
 
 type Dependencies struct {
-	Verifier  auth.Verifier
-	Profiles  ProfileService
-	Learning  LearningService
-	Readiness func(context.Context) error
+	Verifier            auth.Verifier
+	Profiles            ProfileService
+	Learning            LearningService
+	Practice            PracticeService
+	PracticeRateLimiter PracticeRateLimiter
+	Readiness           func(context.Context) error
 }
 
 type healthResponse struct {
@@ -73,8 +90,19 @@ func NewHandler(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	api.HandleFunc("DELETE /api/v1/profile/avatar", deleteAvatar(dependencies.Profiles))
 	api.HandleFunc("GET /api/v1/course", getPublishedCourse(dependencies.Learning))
 	api.HandleFunc("GET /api/v1/lessons/{lessonSlug}", getPublishedLesson(dependencies.Learning))
+	api.HandleFunc("GET /api/v1/content/images/{assetId}", getContentImage(dependencies.Learning))
+	api.HandleFunc("GET /api/v1/practice/tasks/{taskId}", getPracticeTask(dependencies.Practice))
+	api.HandleFunc("PUT /api/v1/practice/tasks/{taskId}/draft", savePracticeDraft(dependencies.Practice))
+	api.Handle("POST /api/v1/practice/tasks/{taskId}/run", limitPracticeRuns(dependencies.PracticeRateLimiter, runPracticeTask(dependencies.Practice)))
+	api.Handle("POST /api/v1/practice/tasks/{taskId}/test", limitPracticeRuns(dependencies.PracticeRateLimiter, testPracticeTask(dependencies.Practice)))
+	api.Handle("POST /api/v1/practice/tasks/{taskId}/format", limitPracticeRuns(dependencies.PracticeRateLimiter, formatPracticeTask(dependencies.Practice)))
+	api.HandleFunc("POST /api/v1/practice/tasks/{taskId}/solution", viewPracticeSolution(dependencies.Practice))
+	api.Handle("POST /api/v1/practice/spike/run", limitPracticeRuns(dependencies.PracticeRateLimiter, runPracticeSpike(dependencies.Practice)))
 	api.Handle("GET /api/v1/admin/session", requireRole(auth.RoleAdmin, http.HandlerFunc(adminSession)))
 	api.Handle("GET /api/v1/admin/course", requireRole(auth.RoleAdmin, getAdminCourse(dependencies.Learning)))
+	api.Handle("PUT /api/v1/admin/course/tree", requireRole(auth.RoleAdmin, updateCourseTree(dependencies.Learning)))
+	api.Handle("POST /api/v1/admin/content/markdown/preview", requireRole(auth.RoleAdmin, previewMarkdown(dependencies.Learning)))
+	api.Handle("POST /api/v1/admin/content/images", requireRole(auth.RoleAdmin, uploadContentImage(dependencies.Learning)))
 	api.Handle("GET /api/v1/admin/lessons/{lessonId}/draft", requireRole(auth.RoleAdmin, getLessonDraft(dependencies.Learning)))
 	api.Handle("PUT /api/v1/admin/lessons/{lessonId}/draft", requireRole(auth.RoleAdmin, updateLessonDraft(dependencies.Learning)))
 	api.Handle("POST /api/v1/admin/lessons/{lessonId}/preview", requireRole(auth.RoleAdmin, previewLesson(dependencies.Learning)))
@@ -321,6 +349,27 @@ func mapError(w http.ResponseWriter, request *http.Request, err error) {
 		writeCodedProblem(w, http.StatusConflict, "Content Conflict", err.Error(), "lesson_state_conflict")
 	case errors.Is(err, learning.ErrNotFound):
 		writeCodedProblem(w, http.StatusNotFound, "Not Found", err.Error(), "lesson_not_found")
+	case errors.Is(err, learning.ErrInvalidTree):
+		writeCodedProblem(w, http.StatusBadRequest, "Invalid Course Tree", err.Error(), "course_tree_invalid")
+	case errors.Is(err, learning.ErrTreeConflict):
+		writeCodedProblem(w, http.StatusConflict, "Content Conflict", err.Error(), "course_revision_conflict")
+	case errors.Is(err, learning.ErrInvalidImage):
+		writeCodedProblem(w, http.StatusBadRequest, "Invalid Content Image", err.Error(), "content_image_invalid")
+	case errors.Is(err, learning.ErrImageNotFound):
+		writeCodedProblem(w, http.StatusNotFound, "Not Found", err.Error(), "content_image_not_found")
+	case errors.Is(err, learning.ErrInvalidMarkdown):
+		writeCodedProblem(w, http.StatusBadRequest, "Invalid Markdown", err.Error(), "markdown_invalid")
+	case errors.Is(err, practice.ErrInvalidRun):
+		writeCodedProblem(w, http.StatusBadRequest, "Invalid Program", "The program does not satisfy the stdout spike limits.", "practice_run_invalid")
+	case errors.Is(err, practice.ErrInvalidTask), errors.Is(err, practice.ErrInvalidFiles):
+		writeCodedProblem(w, http.StatusBadRequest, "Invalid Practice", "The practice request does not match the published task.", "practice_invalid")
+	case errors.Is(err, practice.ErrTaskVersionConflict):
+		writeCodedProblem(w, http.StatusConflict, "Practice Changed", "The task has a newer published version. Reload it before continuing.", "practice_version_conflict")
+	case errors.Is(err, practice.ErrTaskNotFound):
+		writeCodedProblem(w, http.StatusNotFound, "Not Found", "The practice task does not exist.", "practice_not_found")
+	case errors.Is(err, practice.ErrRunnerUnavailable):
+		recordRequestFailure(request.Context(), err)
+		writeCodedProblem(w, http.StatusServiceUnavailable, "Runner Unavailable", "Code execution is temporarily unavailable.", "runner_unavailable")
 	default:
 		recordRequestFailure(request.Context(), err)
 		writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "")

@@ -6,9 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"platform/backend/internal/practice"
 )
 
 const (
@@ -18,10 +21,15 @@ const (
 )
 
 var (
-	ErrNotFound     = errors.New("lesson content not found")
-	ErrConflict     = errors.New("lesson draft was changed by another request")
-	ErrInvalidDraft = errors.New("lesson draft is invalid")
-	ErrInvalidState = errors.New("lesson must be previewed before publishing")
+	ErrNotFound        = errors.New("lesson content not found")
+	ErrConflict        = errors.New("lesson draft was changed by another request")
+	ErrInvalidDraft    = errors.New("lesson draft is invalid")
+	ErrInvalidState    = errors.New("lesson must be previewed before publishing")
+	ErrTreeConflict    = errors.New("course tree was changed by another request")
+	ErrInvalidTree     = errors.New("course tree is invalid")
+	ErrInvalidImage    = errors.New("lesson image must be a PNG, JPEG, or WebP file up to 5 MiB")
+	ErrImageNotFound   = errors.New("lesson image not found")
+	ErrInvalidMarkdown = errors.New("markdown source is invalid")
 )
 
 type VersionStatus string
@@ -39,6 +47,10 @@ const (
 	BlockCode             BlockKind = "code"
 	BlockCallout          BlockKind = "callout"
 	BlockCSharpComparison BlockKind = "csharp_comparison"
+	BlockTable            BlockKind = "table"
+	BlockImage            BlockKind = "image"
+	BlockVideo            BlockKind = "video"
+	BlockPractice         BlockKind = "practice"
 )
 
 type CalloutTone string
@@ -50,14 +62,23 @@ const (
 )
 
 type Block struct {
-	ID           string
-	Position     int
-	Kind         BlockKind
-	Title        string
-	Body         string
-	Language     string
-	CalloutTone  CalloutTone
-	RenderedHTML string
+	ID            string
+	Position      int
+	Kind          BlockKind
+	Title         string
+	Body          string
+	Language      string
+	CalloutTone   CalloutTone
+	AssetID       string
+	ImageAlt      string
+	VideoProvider string
+	VideoID       string
+	VideoURL      string
+	EmbedURL      string
+	RenderedHTML  string
+	TaskID        string
+	TaskVersionID string
+	Task          *practice.TaskDraft
 }
 
 type LessonDocument struct {
@@ -78,6 +99,7 @@ type Course struct {
 	ID       string
 	Slug     string
 	Title    string
+	Revision int32
 	Sections []Section
 }
 
@@ -115,14 +137,32 @@ type Store interface {
 	UpdateWorkingLesson(context.Context, string, int32, string, string, []Block) (LessonDocument, error)
 	MarkPreview(context.Context, string, int32) (LessonDocument, error)
 	Publish(context.Context, string, int32) (LessonDocument, LessonDocument, error)
+	UpdateCourseTree(context.Context, int32, Course) (Course, error)
+	CreateContentAsset(context.Context, ContentAsset) error
+	ContentAsset(context.Context, string) (ContentAsset, error)
+}
+
+type ObjectStore interface {
+	Put(context.Context, string, string, io.Reader, int64) error
+	Get(context.Context, string) (io.ReadCloser, error)
+	Delete(context.Context, string) error
+}
+
+type ContentAsset struct {
+	ID          string
+	ObjectKey   string
+	ContentType string
+	ByteSize    int64
 }
 
 type Service struct {
-	store Store
+	store         Store
+	objects       ObjectStore
+	reportCleanup func(context.Context, error)
 }
 
-func NewService(store Store) *Service {
-	return &Service{store: store}
+func NewService(store Store, objects ObjectStore, reportCleanup func(context.Context, error)) *Service {
+	return &Service{store: store, objects: objects, reportCleanup: reportCleanup}
 }
 
 func (service *Service) PublishedCourse(ctx context.Context) (Course, error) {
@@ -131,6 +171,17 @@ func (service *Service) PublishedCourse(ctx context.Context) (Course, error) {
 
 func (service *Service) AdminCourse(ctx context.Context) (Course, error) {
 	return service.store.AdminCourse(ctx)
+}
+
+func (service *Service) PreviewMarkdown(source string) (string, error) {
+	if strings.TrimSpace(source) == "" || len(source) > MaxBlockBodyBytes || !utf8.ValidString(source) {
+		return "", ErrInvalidMarkdown
+	}
+	rendered, err := renderMarkdown(source)
+	if err != nil {
+		return "", fmt.Errorf("preview markdown: %w", err)
+	}
+	return rendered, nil
 }
 
 func (service *Service) PublishedLesson(ctx context.Context, slug string) (LessonDocument, error) {
@@ -167,11 +218,95 @@ func (service *Service) UpdateWorkingLesson(
 ) (LessonDocument, error) {
 	title = strings.TrimSpace(title)
 	summary = strings.TrimSpace(summary)
-	blocks = normalizeBlocks(blocks)
+	if hasPreservedPracticeSecrets(blocks) {
+		current, err := service.store.WorkingLesson(ctx, lessonID)
+		if err != nil {
+			return LessonDocument{}, err
+		}
+		if current.Revision != expectedRevision {
+			return LessonDocument{}, ErrConflict
+		}
+		if err := restorePracticeSecrets(blocks, current.Blocks); err != nil {
+			return LessonDocument{}, err
+		}
+	}
+	var err error
+	blocks, err = normalizeBlocks(blocks)
+	if err != nil {
+		return LessonDocument{}, err
+	}
 	if err := validateDocument(title, summary, blocks); err != nil {
 		return LessonDocument{}, err
 	}
+	if err := service.validateContentAssets(ctx, blocks); err != nil {
+		return LessonDocument{}, err
+	}
 	return service.store.UpdateWorkingLesson(ctx, lessonID, expectedRevision, title, summary, blocks)
+}
+
+func hasPreservedPracticeSecrets(blocks []Block) bool {
+	for _, block := range blocks {
+		if block.Task != nil && (block.Task.PreserveSolutions || block.Task.PreserveHiddenChecks) {
+			return true
+		}
+	}
+	return false
+}
+
+func restorePracticeSecrets(requested, current []Block) error {
+	currentTasks := make(map[string]*practice.TaskDraft)
+	for _, block := range current {
+		if block.Kind == BlockPractice && block.TaskID != "" && block.Task != nil {
+			currentTasks[block.TaskID] = block.Task
+		}
+	}
+	for index := range requested {
+		block := &requested[index]
+		if block.Kind != BlockPractice || block.Task == nil || (!block.Task.PreserveSolutions && !block.Task.PreserveHiddenChecks) {
+			continue
+		}
+		stored := currentTasks[block.TaskID]
+		if stored == nil {
+			return fmt.Errorf("%w: block %d cannot preserve unknown practice secrets", ErrInvalidDraft, index+1)
+		}
+		if block.Task.PreserveSolutions {
+			solutions := make(map[string]string, len(stored.Files))
+			for _, file := range stored.Files {
+				solutions[file.Path] = file.Solution
+			}
+			for fileIndex := range block.Task.Files {
+				if block.Task.Files[fileIndex].Solution != "" {
+					continue
+				}
+				block.Task.Files[fileIndex].Solution = solutions[block.Task.Files[fileIndex].Path]
+			}
+		}
+		if block.Task.PreserveHiddenChecks {
+			block.Task.HiddenChecks = append([]practice.HiddenCheck(nil), stored.HiddenChecks...)
+		}
+		block.Task.PreserveSolutions = false
+		block.Task.PreserveHiddenChecks = false
+	}
+	return nil
+}
+
+func (service *Service) validateContentAssets(ctx context.Context, blocks []Block) error {
+	seen := make(map[string]struct{})
+	for index, block := range blocks {
+		if block.Kind != BlockImage {
+			continue
+		}
+		if _, exists := seen[block.AssetID]; exists {
+			continue
+		}
+		seen[block.AssetID] = struct{}{}
+		if _, err := service.store.ContentAsset(ctx, block.AssetID); errors.Is(err, ErrImageNotFound) {
+			return fmt.Errorf("%w: block %d references an unknown image", ErrInvalidDraft, index+1)
+		} else if err != nil {
+			return fmt.Errorf("validate block %d image: %w", index+1, err)
+		}
+	}
+	return nil
 }
 
 func (service *Service) Preview(ctx context.Context, lessonID string, expectedRevision int32) (LessonDocument, error) {
@@ -218,17 +353,45 @@ func (service *Service) Publish(ctx context.Context, lessonID string, expectedRe
 	return published, working, nil
 }
 
-func normalizeBlocks(blocks []Block) []Block {
+func normalizeBlocks(blocks []Block) ([]Block, error) {
 	normalized := make([]Block, len(blocks))
 	for index, block := range blocks {
 		block.ID = ""
 		block.Position = index
 		block.Title = strings.TrimSpace(block.Title)
 		block.Language = strings.TrimSpace(strings.ToLower(block.Language))
+		block.AssetID = strings.TrimSpace(block.AssetID)
+		block.ImageAlt = strings.TrimSpace(block.ImageAlt)
+		block.VideoProvider = strings.TrimSpace(strings.ToLower(block.VideoProvider))
+		block.VideoID = strings.TrimSpace(block.VideoID)
+		block.VideoURL = strings.TrimSpace(block.VideoURL)
+		block.EmbedURL = ""
+		block.TaskID = strings.TrimSpace(block.TaskID)
+		block.TaskVersionID = ""
+		if block.Kind == BlockPractice {
+			if block.Task == nil {
+				return nil, fmt.Errorf("%w: block %d has no practice task", ErrInvalidDraft, index+1)
+			}
+			task := *block.Task
+			task.ID = block.TaskID
+			validated, err := practice.ValidateTaskDraft(task)
+			if err != nil {
+				return nil, fmt.Errorf("%w: block %d has an invalid practice task: %v", ErrInvalidDraft, index+1, err)
+			}
+			block.Task = &validated
+		}
+		if block.Kind == BlockVideo && block.VideoURL != "" {
+			provider, videoID, err := normalizeVideoURL(block.VideoURL)
+			if err != nil {
+				return nil, fmt.Errorf("%w: block %d has an unsafe video URL", ErrInvalidDraft, index+1)
+			}
+			block.VideoProvider = provider
+			block.VideoID = videoID
+		}
 		block.RenderedHTML = ""
 		normalized[index] = block
 	}
-	return normalized
+	return normalized, nil
 }
 
 func validateDocument(title, summary string, blocks []Block) error {
@@ -241,8 +404,9 @@ func validateDocument(title, summary string, blocks []Block) error {
 
 	totalBytes := 0
 	for index, block := range blocks {
-		totalBytes += len(block.Body)
-		if strings.TrimSpace(block.Body) == "" || len(block.Body) > MaxBlockBodyBytes || totalBytes > MaxLessonBodyBytes {
+		totalBytes += len(block.Body) + len(block.ImageAlt) + len(block.VideoURL)
+		bodyRequired := block.Kind != BlockImage && block.Kind != BlockVideo && block.Kind != BlockPractice
+		if (bodyRequired && strings.TrimSpace(block.Body) == "") || (!bodyRequired && block.Body != "") || len(block.Body) > MaxBlockBodyBytes || totalBytes > MaxLessonBodyBytes {
 			return fmt.Errorf("%w: block %d body is empty or too large", ErrInvalidDraft, index+1)
 		}
 		if utf8.RuneCountInString(block.Title) > 160 {
@@ -250,22 +414,53 @@ func validateDocument(title, summary string, blocks []Block) error {
 		}
 		switch block.Kind {
 		case BlockMarkdown, BlockCSharpComparison:
-			if block.Language != "" || block.CalloutTone != "" {
+			if hasMediaOrCodeFields(block) {
 				return fmt.Errorf("%w: block %d has fields that do not belong to its type", ErrInvalidDraft, index+1)
 			}
+		case BlockTable:
+			if hasMediaOrCodeFields(block) {
+				return fmt.Errorf("%w: block %d has fields that do not belong to its type", ErrInvalidDraft, index+1)
+			}
+			rendered, err := renderMarkdown(block.Body)
+			if err != nil || !strings.Contains(rendered, "<table>") {
+				return fmt.Errorf("%w: block %d does not contain a Markdown table", ErrInvalidDraft, index+1)
+			}
 		case BlockCode:
-			if !validLanguage(block.Language) || block.CalloutTone != "" {
+			if !validLanguage(block.Language) || block.CalloutTone != "" || block.AssetID != "" || block.ImageAlt != "" || block.VideoProvider != "" || block.VideoID != "" || block.VideoURL != "" || hasPracticeFields(block) {
 				return fmt.Errorf("%w: block %d has an invalid code language", ErrInvalidDraft, index+1)
 			}
 		case BlockCallout:
-			if block.Language != "" || !validCalloutTone(block.CalloutTone) {
+			if block.Language != "" || !validCalloutTone(block.CalloutTone) || block.AssetID != "" || block.ImageAlt != "" || block.VideoProvider != "" || block.VideoID != "" || block.VideoURL != "" || hasPracticeFields(block) {
 				return fmt.Errorf("%w: block %d has an invalid callout tone", ErrInvalidDraft, index+1)
+			}
+		case BlockImage:
+			if block.AssetID == "" || block.ImageAlt == "" || utf8.RuneCountInString(block.ImageAlt) > 300 || block.Language != "" || block.CalloutTone != "" || block.VideoProvider != "" || block.VideoID != "" || block.VideoURL != "" || hasPracticeFields(block) {
+				return fmt.Errorf("%w: block %d has invalid image fields", ErrInvalidDraft, index+1)
+			}
+		case BlockVideo:
+			if block.VideoProvider != "youtube" || !validYouTubeID(block.VideoID) || block.Language != "" || block.CalloutTone != "" || block.AssetID != "" || block.ImageAlt != "" || block.EmbedURL != "" || hasPracticeFields(block) {
+				return fmt.Errorf("%w: block %d has invalid video fields", ErrInvalidDraft, index+1)
+			}
+		case BlockPractice:
+			if block.Title != "" || block.Body != "" || block.Language != "" || block.CalloutTone != "" || block.AssetID != "" || block.ImageAlt != "" || block.VideoProvider != "" || block.VideoID != "" || block.VideoURL != "" || block.EmbedURL != "" || block.Task == nil {
+				return fmt.Errorf("%w: block %d has invalid practice fields", ErrInvalidDraft, index+1)
+			}
+			if _, err := practice.ValidateTaskDraft(*block.Task); err != nil {
+				return fmt.Errorf("%w: block %d has an invalid practice task", ErrInvalidDraft, index+1)
 			}
 		default:
 			return fmt.Errorf("%w: block %d has an unsupported type", ErrInvalidDraft, index+1)
 		}
 	}
 	return nil
+}
+
+func hasMediaOrCodeFields(block Block) bool {
+	return block.Language != "" || block.CalloutTone != "" || block.AssetID != "" || block.ImageAlt != "" || block.VideoProvider != "" || block.VideoID != "" || block.VideoURL != "" || block.EmbedURL != "" || block.TaskID != "" || block.TaskVersionID != "" || block.Task != nil
+}
+
+func hasPracticeFields(block Block) bool {
+	return block.TaskID != "" || block.TaskVersionID != "" || block.Task != nil
 }
 
 func validLanguage(language string) bool {
@@ -288,7 +483,12 @@ func validCalloutTone(tone CalloutTone) bool {
 func renderDocument(document LessonDocument) (LessonDocument, error) {
 	document.Blocks = append([]Block(nil), document.Blocks...)
 	for index := range document.Blocks {
-		if document.Blocks[index].Kind == BlockCode {
+		switch document.Blocks[index].Kind {
+		case BlockCode, BlockImage, BlockPractice:
+			continue
+		case BlockVideo:
+			document.Blocks[index].VideoURL = canonicalVideoURL(document.Blocks[index].VideoProvider, document.Blocks[index].VideoID)
+			document.Blocks[index].EmbedURL = videoEmbedURL(document.Blocks[index].VideoProvider, document.Blocks[index].VideoID)
 			continue
 		}
 		rendered, err := renderMarkdown(document.Blocks[index].Body)

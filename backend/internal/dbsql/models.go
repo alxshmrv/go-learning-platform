@@ -8,6 +8,14 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ContentAsset struct {
+	ID          string             `json:"id"`
+	ObjectKey   string             `json:"object_key"`
+	ContentType string             `json:"content_type"`
+	ByteSize    int64              `json:"byte_size"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type Course struct {
 	ID        string             `json:"id"`
 	Slug      string             `json:"slug"`
@@ -15,6 +23,7 @@ type Course struct {
 	Position  int32              `json:"position"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	Revision  int32              `json:"revision"`
 }
 
 type CourseModule struct {
@@ -54,6 +63,12 @@ type LessonBlock struct {
 	Language        pgtype.Text        `json:"language"`
 	CalloutTone     pgtype.Text        `json:"callout_tone"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	AssetID         pgtype.Text        `json:"asset_id"`
+	ImageAlt        pgtype.Text        `json:"image_alt"`
+	VideoProvider   pgtype.Text        `json:"video_provider"`
+	VideoID         pgtype.Text        `json:"video_id"`
+	TaskID          pgtype.Text        `json:"task_id"`
+	TaskVersionID   pgtype.Text        `json:"task_version_id"`
 }
 
 type LessonVersion struct {
@@ -64,6 +79,67 @@ type LessonVersion struct {
 	VersionNumber  pgtype.Int4        `json:"version_number"`
 	Title          string             `json:"title"`
 	Summary        string             `json:"summary"`
+	Revision       int32              `json:"revision"`
+	SourceRevision pgtype.Int4        `json:"source_revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+}
+
+type PracticeTask struct {
+	ID        string             `json:"id"`
+	LessonID  string             `json:"lesson_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PracticeTaskCheck struct {
+	ID             string             `json:"id"`
+	TaskVersionID  string             `json:"task_version_id"`
+	Position       int32              `json:"position"`
+	Kind           string             `json:"kind"`
+	Stdin          pgtype.Text        `json:"stdin"`
+	ExpectedOutput pgtype.Text        `json:"expected_output"`
+	FilePath       pgtype.Text        `json:"file_path"`
+	Source         pgtype.Text        `json:"source"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type PracticeTaskFile struct {
+	ID            string             `json:"id"`
+	TaskVersionID string             `json:"task_version_id"`
+	Position      int32              `json:"position"`
+	Path          string             `json:"path"`
+	Starter       string             `json:"starter"`
+	Solution      string             `json:"solution"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type PracticeTaskState struct {
+	UserSub                string             `json:"user_sub"`
+	TaskID                 string             `json:"task_id"`
+	TaskVersionID          string             `json:"task_version_id"`
+	Files                  []byte             `json:"files"`
+	LastResult             []byte             `json:"last_result"`
+	Attempts               int32              `json:"attempts"`
+	SolutionViewed         bool               `json:"solution_viewed"`
+	Completed              bool               `json:"completed"`
+	CompletedTaskVersionID pgtype.Text        `json:"completed_task_version_id"`
+	FirstSucceededAt       pgtype.Timestamptz `json:"first_succeeded_at"`
+	LastSucceededAt        pgtype.Timestamptz `json:"last_succeeded_at"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PracticeTaskVersion struct {
+	ID             string             `json:"id"`
+	TaskID         string             `json:"task_id"`
+	Status         string             `json:"status"`
+	IsWorking      bool               `json:"is_working"`
+	VersionNumber  pgtype.Int4        `json:"version_number"`
+	Kind           string             `json:"kind"`
+	Title          string             `json:"title"`
+	Instructions   string             `json:"instructions"`
 	Revision       int32              `json:"revision"`
 	SourceRevision pgtype.Int4        `json:"source_revision"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`

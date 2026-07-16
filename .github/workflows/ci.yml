@@ -86,3 +86,7 @@ jobs:
           KEYCLOAK_ADMIN_PASSWORD: production-ci-keycloak
           MINIO_ROOT_USER: production-ci-minio
           MINIO_ROOT_PASSWORD: production-ci-minio-password
+          JUDGE0_POSTGRES_PASSWORD: production-ci-judge0-postgres
+          JUDGE0_REDIS_PASSWORD: production-ci-judge0-redis
+          JUDGE0_AUTH_TOKEN: production-ci-judge0-auth
+          JUDGE0_SECRET_KEY_BASE: production-ci-judge0-secret-key-base

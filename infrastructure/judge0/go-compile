@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+
+install -d /tmp/.cache/go-build
+cp -a /usr/local/go-build-cache/. /tmp/.cache/go-build/
+
+export HOME=/tmp
+export GOTOOLCHAIN=local
+export GOPROXY=off
+export GOSUMDB=off
+export GO111MODULE=off
+export CGO_ENABLED=0
+export GOCACHE=/tmp/.cache/go-build
+
+if find . -maxdepth 1 -type f -name '*_test.go' -print -quit | grep -q .; then
+    exec /usr/local/go-platform/bin/go test -trimpath -buildvcs=false -c -o main .
+fi
+
+exec /usr/local/go-platform/bin/go build -trimpath -buildvcs=false -o main .
