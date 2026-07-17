@@ -12,7 +12,7 @@ import {
 } from '@/features/practice/api'
 import { apiKey, type APIClient } from '@/shared/api/client'
 
-import { progressQueryKeys, type ProgressOverview } from './api'
+import { browserTimezoneOffsetMinutes, progressQueryKeys, type ProgressOverview } from './api'
 
 const overview = { courseId: 'course' } as ProgressOverview
 const state: PracticeTaskState = {
@@ -48,7 +48,7 @@ function queryClientWithProgress() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  queryClient.setQueryData(progressQueryKeys.overview, overview)
+  queryClient.setQueryData(progressQueryKeys.overview(browserTimezoneOffsetMinutes()), overview)
   return queryClient
 }
 
@@ -76,17 +76,18 @@ describe('progress cache coordination', () => {
 
     await wrapper.get('[data-testid="draft"]').trigger('click')
     await flushPromises()
-    expect(queryClient.getQueryState(progressQueryKeys.overview)?.isInvalidated).toBe(false)
+    const queryKey = progressQueryKeys.overview(browserTimezoneOffsetMinutes())
+    expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false)
 
     await wrapper.get('[data-testid="run"]').trigger('click')
     await flushPromises()
-    expect(queryClient.getQueryState(progressQueryKeys.overview)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true)
 
-    queryClient.setQueryData(progressQueryKeys.overview, overview)
-    expect(queryClient.getQueryState(progressQueryKeys.overview)?.isInvalidated).toBe(false)
+    queryClient.setQueryData(queryKey, overview)
+    expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false)
     await wrapper.get('[data-testid="solution"]').trigger('click')
     await flushPromises()
-    expect(queryClient.getQueryState(progressQueryKeys.overview)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true)
 
     wrapper.unmount()
     queryClient.clear()
@@ -114,7 +115,9 @@ describe('progress cache coordination', () => {
 
     await wrapper.get('[data-testid="publish"]').trigger('click')
     await flushPromises()
-    expect(queryClient.getQueryState(progressQueryKeys.overview)?.isInvalidated).toBe(true)
+    expect(
+      queryClient.getQueryState(progressQueryKeys.overview(browserTimezoneOffsetMinutes()))?.isInvalidated,
+    ).toBe(true)
 
     wrapper.unmount()
     queryClient.clear()

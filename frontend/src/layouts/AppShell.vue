@@ -11,6 +11,7 @@ import {
   utilityNavigation,
 } from '@/app/navigation'
 import { useProfile } from '@/features/profile/api'
+import { useLearningActivityHeartbeat } from '@/features/progress/activity'
 import ChromeIcon from '@/shared/ui/ChromeIcon.vue'
 import GoWordmark from '@/shared/ui/GoWordmark.vue'
 import StatusLight from '@/shared/ui/StatusLight.vue'
@@ -18,6 +19,7 @@ import StatusLight from '@/shared/ui/StatusLight.vue'
 const route = useRoute()
 const auth = useAuth()
 const profile = useProfile()
+useLearningActivityHeartbeat()
 const displayName = computed(() => profile.data.value?.displayName || auth.state.displayName)
 
 const primaryLinks = computed(() =>

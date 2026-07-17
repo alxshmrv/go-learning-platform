@@ -11,6 +11,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const advanceActivityState = `-- name: AdvanceActivityState :one
+UPDATE learning_activity_state
+SET last_heartbeat_at = GREATEST(last_heartbeat_at, $1)
+WHERE user_sub = $2
+RETURNING last_heartbeat_at
+`
+
+type AdvanceActivityStateParams struct {
+	HeartbeatAt pgtype.Timestamptz `json:"heartbeat_at"`
+	UserSub     string             `json:"user_sub"`
+}
+
+func (q *Queries) AdvanceActivityState(ctx context.Context, arg AdvanceActivityStateParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, advanceActivityState, arg.HeartbeatAt, arg.UserSub)
+	var last_heartbeat_at pgtype.Timestamptz
+	err := row.Scan(&last_heartbeat_at)
+	return last_heartbeat_at, err
+}
+
 const createLessonCompletion = `-- name: CreateLessonCompletion :one
 INSERT INTO lesson_progress (user_sub, lesson_id, completed_lesson_version_id)
 VALUES ($1, $2, $3)
@@ -104,6 +123,65 @@ func (q *Queries) GetLessonTaskCompletionCounts(ctx context.Context, arg GetLess
 	var i GetLessonTaskCompletionCountsRow
 	err := row.Scan(&i.RequiredTasks, &i.CompletedTasks)
 	return i, err
+}
+
+const getLifetimeProgressCounts = `-- name: GetLifetimeProgressCounts :one
+SELECT
+    (
+        SELECT count(*)
+        FROM practice_task_states state
+        WHERE state.user_sub = $1 AND state.completed
+    )::integer AS completed_tasks,
+    (
+        SELECT count(*)
+        FROM lesson_progress completion
+        WHERE completion.user_sub = $1
+    )::integer AS completed_lessons
+`
+
+type GetLifetimeProgressCountsRow struct {
+	CompletedTasks   int32 `json:"completed_tasks"`
+	CompletedLessons int32 `json:"completed_lessons"`
+}
+
+func (q *Queries) GetLifetimeProgressCounts(ctx context.Context, userSub string) (GetLifetimeProgressCountsRow, error) {
+	row := q.db.QueryRow(ctx, getLifetimeProgressCounts, userSub)
+	var i GetLifetimeProgressCountsRow
+	err := row.Scan(&i.CompletedTasks, &i.CompletedLessons)
+	return i, err
+}
+
+const listActivityDays = `-- name: ListActivityDays :many
+SELECT activity_date, active_seconds, last_activity_at
+FROM learning_activity_days
+WHERE user_sub = $1
+ORDER BY activity_date
+`
+
+type ListActivityDaysRow struct {
+	ActivityDate   pgtype.Date        `json:"activity_date"`
+	ActiveSeconds  int32              `json:"active_seconds"`
+	LastActivityAt pgtype.Timestamptz `json:"last_activity_at"`
+}
+
+func (q *Queries) ListActivityDays(ctx context.Context, userSub string) ([]ListActivityDaysRow, error) {
+	rows, err := q.db.Query(ctx, listActivityDays, userSub)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActivityDaysRow{}
+	for rows.Next() {
+		var i ListActivityDaysRow
+		if err := rows.Scan(&i.ActivityDate, &i.ActiveSeconds, &i.LastActivityAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProgressLessonRows = `-- name: ListProgressLessonRows :many
@@ -239,6 +317,26 @@ func (q *Queries) ListProgressLessonRows(ctx context.Context, userSub string) ([
 	return items, nil
 }
 
+const lockActivityState = `-- name: LockActivityState :one
+INSERT INTO learning_activity_state (user_sub, last_heartbeat_at)
+VALUES ($1, $2)
+ON CONFLICT (user_sub) DO UPDATE
+SET last_heartbeat_at = learning_activity_state.last_heartbeat_at
+RETURNING last_heartbeat_at
+`
+
+type LockActivityStateParams struct {
+	UserSub     string             `json:"user_sub"`
+	HeartbeatAt pgtype.Timestamptz `json:"heartbeat_at"`
+}
+
+func (q *Queries) LockActivityState(ctx context.Context, arg LockActivityStateParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, lockActivityState, arg.UserSub, arg.HeartbeatAt)
+	var last_heartbeat_at pgtype.Timestamptz
+	err := row.Scan(&last_heartbeat_at)
+	return last_heartbeat_at, err
+}
+
 const lockProgressLesson = `-- name: LockProgressLesson :one
 SELECT id
 FROM lessons
@@ -251,4 +349,47 @@ func (q *Queries) LockProgressLesson(ctx context.Context, id string) (string, er
 	var id_2 string
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const upsertActivityDay = `-- name: UpsertActivityDay :one
+INSERT INTO learning_activity_days (
+    user_sub,
+    activity_date,
+    active_seconds,
+    last_activity_at
+)
+VALUES (
+    $1,
+    $2,
+    $3,
+    $4
+)
+ON CONFLICT (user_sub, activity_date) DO UPDATE
+SET active_seconds = learning_activity_days.active_seconds + EXCLUDED.active_seconds,
+    last_activity_at = GREATEST(learning_activity_days.last_activity_at, EXCLUDED.last_activity_at)
+RETURNING active_seconds, last_activity_at
+`
+
+type UpsertActivityDayParams struct {
+	UserSub       string             `json:"user_sub"`
+	ActivityDate  pgtype.Date        `json:"activity_date"`
+	ActiveSeconds int32              `json:"active_seconds"`
+	ActivityAt    pgtype.Timestamptz `json:"activity_at"`
+}
+
+type UpsertActivityDayRow struct {
+	ActiveSeconds  int32              `json:"active_seconds"`
+	LastActivityAt pgtype.Timestamptz `json:"last_activity_at"`
+}
+
+func (q *Queries) UpsertActivityDay(ctx context.Context, arg UpsertActivityDayParams) (UpsertActivityDayRow, error) {
+	row := q.db.QueryRow(ctx, upsertActivityDay,
+		arg.UserSub,
+		arg.ActivityDate,
+		arg.ActiveSeconds,
+		arg.ActivityAt,
+	)
+	var i UpsertActivityDayRow
+	err := row.Scan(&i.ActiveSeconds, &i.LastActivityAt)
+	return i, err
 }

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"platform/backend/internal/progress"
@@ -9,6 +10,11 @@ import (
 
 type completeLessonRequest struct {
 	LessonVersionID string `json:"lessonVersionId"`
+}
+
+type progressActivityRequest struct {
+	ActiveSeconds         *int `json:"activeSeconds"`
+	TimezoneOffsetMinutes *int `json:"timezoneOffsetMinutes"`
 }
 
 type progressAggregateDTO struct {
@@ -66,19 +72,49 @@ type recommendedLessonDTO struct {
 	Title string `json:"title"`
 }
 
+type progressActivityDayDTO struct {
+	Date          string `json:"date"`
+	ActiveSeconds int    `json:"activeSeconds"`
+}
+
+type progressActivityDTO struct {
+	TotalActiveSeconds int64                    `json:"totalActiveSeconds"`
+	LastActivityAt     *time.Time               `json:"lastActivityAt"`
+	CurrentStreakDays  int                      `json:"currentStreakDays"`
+	LongestStreakDays  int                      `json:"longestStreakDays"`
+	TodayActive        bool                     `json:"todayActive"`
+	Calendar           []progressActivityDayDTO `json:"calendar"`
+}
+
+type progressAchievementDTO struct {
+	Code     progress.AchievementCode `json:"code"`
+	Unlocked bool                     `json:"unlocked"`
+	Current  int64                    `json:"current"`
+	Target   int64                    `json:"target"`
+}
+
 type progressOverviewDTO struct {
-	CourseID    string                `json:"courseId"`
-	CourseSlug  string                `json:"courseSlug"`
-	CourseTitle string                `json:"courseTitle"`
-	Aggregate   progressAggregateDTO  `json:"aggregate"`
-	Tasks       progressTaskTotalsDTO `json:"tasks"`
-	Sections    []progressSectionDTO  `json:"sections"`
-	Recommended *recommendedLessonDTO `json:"recommended"`
+	CourseID     string                   `json:"courseId"`
+	CourseSlug   string                   `json:"courseSlug"`
+	CourseTitle  string                   `json:"courseTitle"`
+	Aggregate    progressAggregateDTO     `json:"aggregate"`
+	Tasks        progressTaskTotalsDTO    `json:"tasks"`
+	Activity     progressActivityDTO      `json:"activity"`
+	Achievements []progressAchievementDTO `json:"achievements"`
+	Sections     []progressSectionDTO     `json:"sections"`
+	Recommended  *recommendedLessonDTO    `json:"recommended"`
 }
 
 func getProgress(service ProgressService) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
-		overview, err := service.Overview(request.Context(), identityFrom(request.Context()).Subject)
+		timezoneOffsetMinutes, err := progressTimezoneOffset(request)
+		if err != nil {
+			mapError(w, request, err)
+			return
+		}
+		overview, err := service.Overview(
+			request.Context(), identityFrom(request.Context()).Subject, timezoneOffsetMinutes,
+		)
 		if err != nil {
 			mapError(w, request, err)
 			return
@@ -93,9 +129,14 @@ func completeLesson(service ProgressService) http.HandlerFunc {
 		if !decodeCommand(w, request, &input, 8<<10) {
 			return
 		}
+		timezoneOffsetMinutes, err := progressTimezoneOffset(request)
+		if err != nil {
+			mapError(w, request, err)
+			return
+		}
 		overview, err := service.CompleteLesson(
 			request.Context(), identityFrom(request.Context()).Subject,
-			request.PathValue("lessonId"), input.LessonVersionID,
+			request.PathValue("lessonId"), input.LessonVersionID, timezoneOffsetMinutes,
 		)
 		if err != nil {
 			mapError(w, request, err)
@@ -103,6 +144,49 @@ func completeLesson(service ProgressService) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, progressOverviewResponse(overview))
 	}
+}
+
+func recordProgressActivity(service ProgressService) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		var input progressActivityRequest
+		if !decodeCommand(w, request, &input, 8<<10) {
+			return
+		}
+		if input.ActiveSeconds == nil || input.TimezoneOffsetMinutes == nil ||
+			*input.ActiveSeconds < 0 || *input.ActiveSeconds > progress.MaxHeartbeatSeconds ||
+			*input.TimezoneOffsetMinutes < progress.MinTimezoneOffsetMinutes ||
+			*input.TimezoneOffsetMinutes > progress.MaxTimezoneOffsetMinutes {
+			mapError(w, request, progress.ErrInvalid)
+			return
+		}
+		overview, err := service.RecordActivity(
+			request.Context(), identityFrom(request.Context()).Subject,
+			*input.ActiveSeconds, *input.TimezoneOffsetMinutes,
+		)
+		if err != nil {
+			mapError(w, request, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, progressOverviewResponse(overview))
+	}
+}
+
+func progressTimezoneOffset(request *http.Request) (int, error) {
+	values, exists := request.URL.Query()["timezoneOffsetMinutes"]
+	if !exists {
+		return 0, nil
+	}
+	if len(values) != 1 {
+		return 0, progress.ErrInvalid
+	}
+	offset, err := strconv.Atoi(values[0])
+	if err != nil {
+		return 0, progress.ErrInvalid
+	}
+	if offset < progress.MinTimezoneOffsetMinutes || offset > progress.MaxTimezoneOffsetMinutes {
+		return 0, progress.ErrInvalid
+	}
+	return offset, nil
 }
 
 func progressOverviewResponse(overview progress.Overview) progressOverviewDTO {
@@ -115,7 +199,30 @@ func progressOverviewResponse(overview progress.Overview) progressOverviewDTO {
 			CompletedIndependently: overview.Tasks.CompletedIndependently,
 			CompletedAfterSolution: overview.Tasks.CompletedAfterSolution,
 		},
-		Sections: make([]progressSectionDTO, len(overview.Sections)),
+		Activity: progressActivityDTO{
+			TotalActiveSeconds: overview.Activity.TotalActiveSeconds,
+			CurrentStreakDays:  overview.Activity.CurrentStreakDays,
+			LongestStreakDays:  overview.Activity.LongestStreakDays,
+			TodayActive:        overview.Activity.TodayActive,
+			Calendar:           make([]progressActivityDayDTO, len(overview.Activity.Calendar)),
+		},
+		Achievements: make([]progressAchievementDTO, len(overview.Achievements)),
+		Sections:     make([]progressSectionDTO, len(overview.Sections)),
+	}
+	if !overview.Activity.LastActivityAt.IsZero() {
+		lastActivityAt := overview.Activity.LastActivityAt
+		response.Activity.LastActivityAt = &lastActivityAt
+	}
+	for index, day := range overview.Activity.Calendar {
+		response.Activity.Calendar[index] = progressActivityDayDTO{
+			Date: day.Date, ActiveSeconds: day.ActiveSeconds,
+		}
+	}
+	for index, achievement := range overview.Achievements {
+		response.Achievements[index] = progressAchievementDTO{
+			Code: achievement.Code, Unlocked: achievement.Unlocked,
+			Current: achievement.Current, Target: achievement.Target,
+		}
 	}
 	if overview.Recommended != nil {
 		response.Recommended = &recommendedLessonDTO{

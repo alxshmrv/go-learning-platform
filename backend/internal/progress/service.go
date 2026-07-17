@@ -51,6 +51,9 @@ type LessonRecord struct {
 
 type Store interface {
 	ListProgressLessonRows(context.Context, string) ([]LessonRecord, error)
+	ListActivityDays(context.Context, string) ([]ActivityDayRecord, error)
+	GetLifetimeCounts(context.Context, string) (LifetimeCounts, error)
+	RecordActivity(context.Context, ActivityHeartbeat) error
 	CompleteLesson(context.Context, string, string, string) error
 }
 
@@ -110,21 +113,26 @@ type RecommendedLesson struct {
 }
 
 type Overview struct {
-	CourseID    string
-	CourseSlug  string
-	CourseTitle string
-	Aggregate   Aggregate
-	Tasks       TaskTotals
-	Sections    []Section
-	Recommended *RecommendedLesson
+	CourseID     string
+	CourseSlug   string
+	CourseTitle  string
+	Aggregate    Aggregate
+	Tasks        TaskTotals
+	Activity     Activity
+	Achievements []Achievement
+	Sections     []Section
+	Recommended  *RecommendedLesson
 }
 
-type Service struct{ store Store }
+type Service struct {
+	store Store
+	now   func() time.Time
+}
 
-func NewService(store Store) *Service { return &Service{store: store} }
+func NewService(store Store, now func() time.Time) *Service { return &Service{store: store, now: now} }
 
-func (service *Service) Overview(ctx context.Context, subject string) (Overview, error) {
-	if strings.TrimSpace(subject) == "" {
+func (service *Service) Overview(ctx context.Context, subject string, timezoneOffsetMinutes int) (Overview, error) {
+	if strings.TrimSpace(subject) == "" || !validTimezoneOffset(timezoneOffsetMinutes) {
 		return Overview{}, ErrInvalid
 	}
 	rows, err := service.store.ListProgressLessonRows(ctx, subject)
@@ -164,6 +172,17 @@ func (service *Service) Overview(ctx context.Context, subject string) (Overview,
 		section.Aggregate = aggregateModules(section.Modules)
 	}
 	overview.Aggregate = aggregateSections(overview.Sections)
+	activityDays, err := service.store.ListActivityDays(ctx, subject)
+	if err != nil {
+		return Overview{}, err
+	}
+	lifetime, err := service.store.GetLifetimeCounts(ctx, subject)
+	if err != nil {
+		return Overview{}, err
+	}
+	overview.Activity, overview.Achievements = buildActivity(
+		service.now().UTC(), timezoneOffsetMinutes, activityDays, lifetime,
+	)
 	return overview, nil
 }
 
@@ -172,14 +191,34 @@ func (service *Service) CompleteLesson(
 	subject string,
 	lessonID string,
 	lessonVersionID string,
+	timezoneOffsetMinutes int,
 ) (Overview, error) {
-	if strings.TrimSpace(subject) == "" || strings.TrimSpace(lessonID) == "" || strings.TrimSpace(lessonVersionID) == "" {
+	if strings.TrimSpace(subject) == "" || strings.TrimSpace(lessonID) == "" || strings.TrimSpace(lessonVersionID) == "" || !validTimezoneOffset(timezoneOffsetMinutes) {
 		return Overview{}, ErrInvalid
 	}
 	if err := service.store.CompleteLesson(ctx, subject, lessonID, lessonVersionID); err != nil {
 		return Overview{}, err
 	}
-	return service.Overview(ctx, subject)
+	return service.Overview(ctx, subject, timezoneOffsetMinutes)
+}
+
+func (service *Service) RecordActivity(
+	ctx context.Context,
+	subject string,
+	activeSeconds int,
+	timezoneOffsetMinutes int,
+) (Overview, error) {
+	if strings.TrimSpace(subject) == "" || activeSeconds < 0 || activeSeconds > MaxHeartbeatSeconds || !validTimezoneOffset(timezoneOffsetMinutes) {
+		return Overview{}, ErrInvalid
+	}
+	now := service.now().UTC()
+	if err := service.store.RecordActivity(ctx, ActivityHeartbeat{
+		Subject: subject, ActiveSeconds: activeSeconds, At: now,
+		LocalDate: localDate(now, timezoneOffsetMinutes),
+	}); err != nil {
+		return Overview{}, err
+	}
+	return service.Overview(ctx, subject, timezoneOffsetMinutes)
 }
 
 func lessonFrom(row LessonRecord) Lesson {

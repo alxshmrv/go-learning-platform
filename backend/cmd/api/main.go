@@ -96,7 +96,7 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 		)
 	})
 	practiceService := practice.NewService(runner, postgres.NewPracticeRepository(pool))
-	progressService := progress.NewService(postgres.NewProgressRepository(pool))
+	progressService := progress.NewService(postgres.NewProgressRepository(pool), time.Now)
 	practiceLimiter, err := ratelimit.New(ratelimit.Config{
 		User: ratelimit.Policy{
 			Burst:          cfg.Runner.RateLimit.UserBurst,

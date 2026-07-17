@@ -1,6 +1,6 @@
 # Go Learning Platform — Architecture
 
-> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation, Stage 1 Identity/shell, Stage 2 Content platform, Stage 3 Practice и Stage 4A Completion/read model реализованы; следующая граница — Stage 4B Activity, streak and achievements. Фактический срез и оставшиеся расхождения отслеживаются в [`STATUS.md`](./STATUS.md). Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes определяются до первого production deploy.
+> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation, Stage 1 Identity/shell, Stage 2 Content platform, Stage 3 Practice и Stage 4 Progress реализованы; следующая граница — Stage 5 Community and projects. Фактический срез и оставшиеся расхождения отслеживаются в [`STATUS.md`](./STATUS.md). Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes определяются до первого production deploy.
 
 ## 1. Архитектурные цели
 
@@ -83,7 +83,7 @@ flowchart LR
 
 Backend — один Go module, один процесс API и отдельная короткоживущая команда миграций. Код группируется по возможностям продукта, а не по механическим слоям. `internal` запрещает внешнее использование implementation packages; `cmd` содержит только entrypoints и сборку зависимостей.
 
-Фактическая структура после Stage 3B; пакеты более поздних features пока содержат только границы без продуктовой реализации:
+Фактическая структура после Stage 4; `community` и `projectlib` пока содержат только границы без продуктовой реализации:
 
 ```text
 backend/
@@ -257,6 +257,39 @@ Stage 4A progress API:
 ```text
 GET  /api/v1/progress
 POST /api/v1/progress/lessons/{lessonId}/complete
+```
+
+### Stage 4B activity contract
+
+`LearningActivityState` хранит один server-side heartbeat anchor на `user_sub`, а
+`LearningActivityDay` — одну агрегированную row на `(user_sub, local_date)` с `active_seconds` и UTC
+`last_activity_at`. Source/event log каждого heartbeat не создаётся. Runtime role получает только
+`SELECT/INSERT/UPDATE`; application path удаления activity отсутствует, а Down migration отказывается терять
+существующую историю.
+
+Authenticated shell отправляет heartbeat только для видимой страницы с interaction не старше 90 секунд.
+Команда содержит `activeSeconds` в диапазоне `0..60` и browser `timezoneOffsetMinutes` в диапазоне
+`-840..840`. Первый heartbeat и запрос после server gap более 90 секунд только устанавливают anchor и отмечают
+локальную дату. Иначе PostgreSQL transaction блокирует единственную state row и добавляет минимум из
+заявленного delta, server elapsed и 60 секунд. Одновременные heartbeat поэтому credit-ят один временной
+интервал не более одного раза. Client offset влияет только на local-date projection; authoritative event time
+всегда берётся из injected server clock и хранится в UTC.
+
+Progress overview читает ordered course projection, lifetime completion counts и activity days отдельными
+явными sqlc queries. Доменный `progress` service с injected clock строит 42-дневный calendar без пропусков,
+current streak до today/yesterday, longest streak и четыре монотонных achievements: `first_task`,
+`first_lesson`, `three_day_streak`, `active_hour`. Отдельная materialized dashboard table не вводится.
+
+`features/progress` владеет timezone-aware query keys, heartbeat lifecycle и formatters. Shell запускает один
+heartbeat owner, снимает browser listeners/timer при unmount и заменяет overview cache authoritative response
+после отмены более старого in-flight read.
+
+Stage 4B progress API:
+
+```text
+GET  /api/v1/progress?timezoneOffsetMinutes={offset}
+POST /api/v1/progress/activity/heartbeat
+POST /api/v1/progress/lessons/{lessonId}/complete?timezoneOffsetMinutes={offset}
 ```
 
 ### API conventions
@@ -543,9 +576,9 @@ Stage 2 content images используют тот же private adapter, но ap
 
 ## 12. Docker и локальный DX
 
-### Текущее состояние после Stage 3B
+### Текущее состояние после Stage 4
 
-Foundation, Identity/shell, Content platform и Practice завершены; полная межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит dependency-aware graph:
+Foundation, Identity/shell, Content platform, Practice и Progress завершены; полная межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит dependency-aware graph:
 
 ```text
 platform-postgres → platform-postgres-bootstrap → platform-migrator → platform-content-seed (local only)
@@ -574,7 +607,7 @@ platform-judge0-server
 platform-judge0-workers
 ```
 
-Product endpoints текущего среза — profile/avatar, published course/lesson/media, admin session/tree/lesson+practice authoring/preview/publish, persisted student practice Run/Test/Format/Solution и progress overview/lesson completion. Activity/streak/achievements/community/project data всё ещё отсутствуют либо представлены честными readouts/placeholders.
+Product endpoints текущего среза — profile/avatar, published course/lesson/media, admin session/tree/lesson+practice authoring/preview/publish, persisted student practice Run/Test/Format/Solution, progress overview/lesson completion и activity heartbeat. Community/project data всё ещё отсутствуют либо представлены честными readouts/placeholders.
 
 ### Host ports
 
@@ -675,7 +708,7 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 
 - Vitest + Vue Test Utils — components, composables, auth/route policy и API client contracts.
 - Controlled `fetch` doubles — узкие API client scenarios; MSW добавляется, когда feature-level network workflows перестанут помещаться в этот seam.
-- Playwright — PKCE/profile/admin/desktop journeys, реальный Judge0 stdout smoke, sandbox/rate-limit matrix, Stage 2 content publish и Stage 3 persisted stdout/hidden Go test/solution/completion flow.
+- Playwright — PKCE/profile/admin/desktop journeys, реальный Judge0 stdout smoke, sandbox/rate-limit matrix, content publication, persisted stdout/hidden Go test/solution/completion и Stage 4 activity/achievement flow.
 - `@axe-core/playwright`, keyboard journey и visual baselines — accessibility и console chrome regression ключевых страниц.
 - `@vitest/coverage-v8` — диагностическое coverage handwritten frontend code без процентного threshold до решения после Stage 2.
 

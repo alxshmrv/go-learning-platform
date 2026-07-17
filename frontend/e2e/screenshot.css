@@ -6,3 +6,8 @@
 .lesson-page .lesson-version-readout div:nth-child(2) dd {
   visibility: hidden !important;
 }
+
+.dashboard-page .activity-calendar time,
+.dashboard-page .activity-readouts > div:last-child dd {
+  visibility: hidden !important;
+}

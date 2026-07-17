@@ -2,7 +2,7 @@
 
 > Рабочее название отсутствует. До выбора бренда в документации используется название «платформа».
 
-Фактическая зрелость реализации отслеживается в [`STATUS.md`](./STATUS.md). Stage 4A уже соблюдает закрытый Keycloak access, published-only versioned lesson/task flow, inline practice, явный solution и version-safe lesson/course completion с recommended next lesson; этот документ по-прежнему описывает целевое поведение всего продукта, а activity/streak/achievements/community/project readouts ещё не являются готовыми MVP-функциями.
+Фактическая зрелость реализации отслеживается в [`STATUS.md`](./STATUS.md). Stage 4 уже соблюдает закрытый Keycloak access, published-only versioned lesson/task flow, inline practice, явный solution, version-safe completion, active time, local streak и milestone achievements; этот документ по-прежнему описывает целевое поведение всего продукта, а community/project readouts ещё не являются готовыми MVP-функциями.
 
 ## 1. Назначение
 
@@ -346,6 +346,22 @@
 - рекомендуемый следующий урок.
 
 Активное время должно учитывать только видимую и используемую страницу, а не просто открытую вкладку.
+
+Stage 4B использует короткий heartbeat из authenticated shell. Browser накапливает только время, когда
+`document.visibilityState` равен `visible` и пользователь взаимодействовал со страницей не более 90 секунд
+назад. Heartbeat отправляет не более 60 накопленных секунд и текущий UTC offset; server ограничивает credit
+реальным временем после предыдущего heartbeat и не засчитывает первый запрос либо разрыв более 90 секунд.
+Поэтому повторные, параллельные и подделанные частые запросы не могут ускорить active time относительно
+server clock.
+
+Activity calendar показывает последние 42 локальные календарные даты, включая дни без активности. Current
+streak — непрерывная серия до сегодня либо до вчера включительно: вчерашняя серия не сгорает утром до первой
+активности, но после полного пропущенного дня становится нулевой. Longest streak строится по всей сохранённой
+истории. Локальная дата определяется server time и переданным browser UTC offset; timestamps остаются UTC.
+
+MVP содержит четыре монотонных milestone achievements: первое завершённое задание, первый завершённый урок,
+серия из трёх дней и один час активного обучения. Награды вычисляются из lifetime task/lesson facts и activity
+history, не хранят отдельный mutable status и после получения не исчезают из-за новой публикации контента.
 
 ### Не нужны
 

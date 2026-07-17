@@ -654,11 +654,15 @@ Spike после Stage 2A требует controlled Judge0 contract server и о
 
 **Stage 4A Completion/read model evidence закрыт:** table/domain tests проверяют exact completed version, derived statuses, taskless completion, aggregates и recommendation. HTTP contracts фиксируют auth subject, strict command DTO, `404/409` semantics и отсутствие internal leakage. PostgreSQL integration доказывает required-task gate, append-only trigger/least privilege, concurrent idempotency, user isolation, publication race/version conflict и сохранение v1 completion после v2 с новым task. Vue tests проверяют dashboard/course/lesson projection, exact completion cache replacement и invalidation после practice/publication. Disposable Playwright journey проходит Solution → Test → explicit lesson completion → dashboard, публикует v2 и подтверждает current v2 вместе с сохранённым completed v1.
 
-Stage 4B должен добавить:
-
-- deterministic clock tests active time и streak;
-- activity event concurrency/aggregation tests;
-- dashboard activity/streak/achievement component и acceptance journeys.
+**Stage 4B Activity/streak/achievements evidence закрыт:** deterministic clock tables проверяют offset boundary,
+42-day calendar, today/yesterday/stale current streak, longest streak и achievement thresholds. HTTP contracts
+фиксируют strict heartbeat DTO, offset/range validation, authenticated subject и safe activity DTO. PostgreSQL
+integration доказывает first/continued/long-gap heartbeat, server-elapsed cap, concurrent exactly-once credit,
+user/date isolation, runtime privileges и non-destructive migration rollback. TanStack/Vue tests проверяют
+timezone-aware cache, stale-read cancellation, один shell-owned timer, bounded buffer после network failure,
+visible-tail flush, hidden/idle pause, cleanup и dashboard semantics/error state. Disposable Playwright path
+доказывает authenticated heartbeat → dashboard, lesson/task milestones, axe и deterministic visual baseline;
+browser timer не заменяет server clock и PostgreSQL concurrency evidence.
 
 ### Stage 5 — Community и projects
 

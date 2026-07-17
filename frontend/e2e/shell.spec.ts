@@ -78,10 +78,14 @@ test('student authenticates through PKCE and sees the approved chrome surface', 
   await expect(page.locator('.hero-gopher')).toBeVisible()
   await expect(page.locator('.masthead-gopher')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Админ' })).toHaveCount(0)
+  await expect(page.locator('.activity-calendar li')).toHaveCount(42)
+  await expect(page.locator('.activity-readouts')).toContainText('CURRENT STREAK')
+  await expect(page.locator('.activity-readouts')).toContainText('1 дн.')
   await expectNoAccessibilityViolations(page)
   await expect(page).toHaveScreenshot('dashboard.png', {
     fullPage: true,
     animations: 'disabled',
+    stylePath: screenshotStyle,
   })
 })
 
@@ -145,6 +149,14 @@ test('inline practice persists tasks and version-safe lesson completion', async 
   await page.goto('/course/lessons/first-go-file')
   await expect(page.getByRole('heading', { name: 'Напечатайте приветствие' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Реализуйте сложение' })).toBeVisible()
+  await expect.poll(() => authorization).toMatch(/^Bearer /)
+  const timezoneOffsetMinutes = await page.evaluate(() => -new Date().getTimezoneOffset())
+  const activityHeaders = { Authorization: authorization }
+  const activityAnchor = await page.context().request.post(
+    `${apiURL}/api/v1/progress/activity/heartbeat`,
+    { headers: activityHeaders, data: { activeSeconds: 0, timezoneOffsetMinutes } },
+  )
+  expect(activityAnchor.status(), await activityAnchor.text()).toBe(200)
 
   const stdoutTask = page.locator('.practice-task').filter({ hasText: 'Напечатайте приветствие' })
   await replaceMonacoSource(
@@ -215,11 +227,34 @@ func Add(left, right int) int { return 0 }
   await expect(page.getByText('УРОК ЗАВЕРШЁН')).toBeVisible()
   await expect(page.getByText(/Завершена версия 1/)).toBeVisible()
 
+  const activityHeartbeat = await page.context().request.post(
+    `${apiURL}/api/v1/progress/activity/heartbeat`,
+    { headers: activityHeaders, data: { activeSeconds: 60, timezoneOffsetMinutes } },
+  )
+  const activityHeartbeatText = await activityHeartbeat.text()
+  expect(activityHeartbeat.status(), activityHeartbeatText).toBe(200)
+  expect(JSON.parse(activityHeartbeatText)).toMatchObject({
+    activity: { currentStreakDays: 1, todayActive: true },
+  })
+  expect(JSON.parse(activityHeartbeatText).activity.totalActiveSeconds).toBeGreaterThan(0)
+
   await page.goto('/')
   await expect(page.getByText('КУРС ЗАВЕРШЁН')).toBeVisible()
   await expect(page.locator('.progress-console__readout')).toContainText('100%')
-  await expect(page.getByText(/Самостоятельно завершено 1/)).toBeVisible()
-  await expect(page.getByText(/после просмотра решения — 1/)).toBeVisible()
+  await expect(page.getByText(/самостоятельно 1/)).toBeVisible()
+  await expect(page.getByText(/после решения 1/)).toBeVisible()
+  await expect(page.locator('.activity-calendar li')).toHaveCount(42)
+  await expect(page.locator('.activity-readouts')).toContainText('1 дн.')
+  await expect(
+    page.locator('.activity-readouts > div').filter({ hasText: 'ACTIVE TIME' }).locator('dd'),
+  ).not.toHaveText('0 мин')
+  await expect(
+    page.locator('.achievement-grid li').filter({ hasText: 'Первая задача' }),
+  ).toHaveAttribute('data-unlocked', 'true')
+  await expect(
+    page.locator('.achievement-grid li').filter({ hasText: 'Первый урок' }),
+  ).toHaveAttribute('data-unlocked', 'true')
+  await expectNoAccessibilityViolations(page)
 
   const adminContext = await browser.newContext({ baseURL: frontendURL })
   const adminPage = await adminContext.newPage()
@@ -281,18 +316,31 @@ func Add(left, right int) int { return 0 }
     state: { completed: true, solutionViewed: true, attempts: 1 },
   })
 
-  const progressResponse = await page.context().request.get(`${apiURL}/api/v1/progress`, {
+  const progressResponse = await page.context().request.get(`${apiURL}/api/v1/progress?timezoneOffsetMinutes=${timezoneOffsetMinutes}`, {
     headers: { Authorization: authorization },
   })
   const progressText = await progressResponse.text()
   expect(progressResponse.status(), progressText).toBe(200)
-  expect(JSON.parse(progressText)).toMatchObject({
+  const progressPayload = JSON.parse(progressText) as {
+    activity: { totalActiveSeconds: number; currentStreakDays: number; calendar: unknown[] }
+    achievements: Array<{ code: string; unlocked: boolean }>
+  }
+  expect(progressPayload).toMatchObject({
     aggregate: { status: 'completed', progressPercent: 100 },
     sections: [{ modules: [{ lessons: [{
       id: 'lesson-demo', versionNumber: 2, status: 'completed', completedVersionNumber: 1,
     }] }] }],
     recommended: null,
   })
+  expect(progressPayload.activity.totalActiveSeconds).toBeGreaterThan(0)
+  expect(progressPayload.activity.currentStreakDays).toBe(1)
+  expect(progressPayload.activity.calendar).toHaveLength(42)
+  expect(progressPayload.achievements).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: 'first_task', unlocked: true }),
+      expect.objectContaining({ code: 'first_lesson', unlocked: true }),
+    ]),
+  )
 
   await expect.poll(() => protectedPayloads.length).toBeGreaterThan(4)
   const payloads = protectedPayloads.join('\n')

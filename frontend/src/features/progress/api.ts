@@ -3,6 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { APIError, useAPI } from '@/shared/api/client'
 
 export type ProgressStatus = 'not_started' | 'in_progress' | 'completed'
+export type ProgressAchievementCode =
+  | 'first_task'
+  | 'first_lesson'
+  | 'three_day_streak'
+  | 'active_hour'
 
 export type ProgressAggregate = {
   status: ProgressStatus
@@ -57,13 +62,36 @@ export type ProgressOverview = {
     completedIndependently: number
     completedAfterSolution: number
   }
+  activity: {
+    totalActiveSeconds: number
+    lastActivityAt: string | null
+    currentStreakDays: number
+    longestStreakDays: number
+    todayActive: boolean
+    calendar: Array<{ date: string; activeSeconds: number }>
+  }
+  achievements: Array<{
+    code: ProgressAchievementCode
+    unlocked: boolean
+    current: number
+    target: number
+  }>
   sections: ProgressSection[]
   recommended: { id: string; slug: string; title: string } | null
 }
 
 export const progressQueryKeys = {
   all: ['progress'] as const,
-  overview: ['progress', 'overview'] as const,
+  overview: (timezoneOffsetMinutes: number) =>
+    ['progress', 'overview', timezoneOffsetMinutes] as const,
+}
+
+export function browserTimezoneOffsetMinutes(date = new Date()) {
+  return -date.getTimezoneOffset()
+}
+
+function progressOverviewPath(timezoneOffsetMinutes: number) {
+  return `/api/v1/progress?timezoneOffsetMinutes=${timezoneOffsetMinutes}`
 }
 
 const progressErrorMessages: Record<string, string> = {
@@ -90,25 +118,55 @@ export function findProgressLesson(overview: ProgressOverview | undefined, lesso
 
 export function useProgressOverview() {
   const api = useAPI()
+  const timezoneOffsetMinutes = browserTimezoneOffsetMinutes()
   return useQuery({
-    queryKey: progressQueryKeys.overview,
-    queryFn: ({ signal }) => api.json<ProgressOverview>('/api/v1/progress', { signal }),
+    queryKey: progressQueryKeys.overview(timezoneOffsetMinutes),
+    queryFn: ({ signal }) =>
+      api.json<ProgressOverview>(progressOverviewPath(timezoneOffsetMinutes), { signal }),
   })
 }
 
 export function useCompleteLesson() {
   const api = useAPI()
   const queryClient = useQueryClient()
+  const timezoneOffsetMinutes = browserTimezoneOffsetMinutes()
   return useMutation({
     mutationFn: ({ lessonId, lessonVersionId }: { lessonId: string; lessonVersionId: string }) =>
       api.json<ProgressOverview>(
-        `/api/v1/progress/lessons/${encodeURIComponent(lessonId)}/complete`,
+        `/api/v1/progress/lessons/${encodeURIComponent(lessonId)}/complete?timezoneOffsetMinutes=${timezoneOffsetMinutes}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ lessonVersionId }),
         },
       ),
-    onSuccess: (overview) => queryClient.setQueryData(progressQueryKeys.overview, overview),
+    onSuccess: async (overview) => {
+      await queryClient.cancelQueries({ queryKey: progressQueryKeys.overview(timezoneOffsetMinutes) })
+      queryClient.setQueryData(progressQueryKeys.overview(timezoneOffsetMinutes), overview)
+    },
+  })
+}
+
+export function useRecordActivity() {
+  const api = useAPI()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      activeSeconds,
+      timezoneOffsetMinutes,
+    }: {
+      activeSeconds: number
+      timezoneOffsetMinutes: number
+    }) =>
+      api.json<ProgressOverview>('/api/v1/progress/activity/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activeSeconds, timezoneOffsetMinutes }),
+      }),
+    onSuccess: async (overview, variables) => {
+      const queryKey = progressQueryKeys.overview(variables.timezoneOffsetMinutes)
+      await queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData(queryKey, overview)
+    },
   })
 }

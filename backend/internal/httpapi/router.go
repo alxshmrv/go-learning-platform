@@ -61,8 +61,9 @@ type PracticeService interface {
 }
 
 type ProgressService interface {
-	Overview(context.Context, string) (progress.Overview, error)
-	CompleteLesson(context.Context, string, string, string) (progress.Overview, error)
+	Overview(context.Context, string, int) (progress.Overview, error)
+	CompleteLesson(context.Context, string, string, string, int) (progress.Overview, error)
+	RecordActivity(context.Context, string, int, int) (progress.Overview, error)
 }
 
 type Dependencies struct {
@@ -107,6 +108,7 @@ func NewHandler(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	api.Handle("POST /api/v1/practice/spike/run", limitPracticeRuns(dependencies.PracticeRateLimiter, runPracticeSpike(dependencies.Practice)))
 	api.HandleFunc("GET /api/v1/progress", getProgress(dependencies.Progress))
 	api.HandleFunc("POST /api/v1/progress/lessons/{lessonId}/complete", completeLesson(dependencies.Progress))
+	api.HandleFunc("POST /api/v1/progress/activity/heartbeat", recordProgressActivity(dependencies.Progress))
 	api.Handle("GET /api/v1/admin/session", requireRole(auth.RoleAdmin, http.HandlerFunc(adminSession)))
 	api.Handle("GET /api/v1/admin/course", requireRole(auth.RoleAdmin, getAdminCourse(dependencies.Learning)))
 	api.Handle("PUT /api/v1/admin/course/tree", requireRole(auth.RoleAdmin, updateCourseTree(dependencies.Learning)))

@@ -44,6 +44,18 @@ type CourseSection struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type LearningActivityDay struct {
+	UserSub        string             `json:"user_sub"`
+	ActivityDate   pgtype.Date        `json:"activity_date"`
+	ActiveSeconds  int32              `json:"active_seconds"`
+	LastActivityAt pgtype.Timestamptz `json:"last_activity_at"`
+}
+
+type LearningActivityState struct {
+	UserSub         string             `json:"user_sub"`
+	LastHeartbeatAt pgtype.Timestamptz `json:"last_heartbeat_at"`
+}
+
 type Lesson struct {
 	ID        string             `json:"id"`
 	ModuleID  string             `json:"module_id"`

@@ -1,4 +1,6 @@
 TRUNCATE TABLE
+    learning_activity_days,
+    learning_activity_state,
     lesson_progress,
     practice_task_states,
     practice_task_checks,

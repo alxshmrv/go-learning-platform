@@ -344,7 +344,7 @@ components:
 
 ## Implementation Status
 
-This document remains the normative visual source of truth. The current implementation snapshot is tracked in [`STATUS.md`](./STATUS.md): the prototype implements the wide PC Web chassis, dual navigation, beveled primitives, authenticated role-aware shell, profile, dashboard and practice surfaces, the official Go wordmark treatment, a context-specific gopher mascot set, plus desktop visual baselines. Stage 1 identity/profile is functional; visual presence still does not imply that content publishing, progress, admin content actions, or Runner features are implemented.
+This document remains the normative visual source of truth. The current implementation snapshot is tracked in [`STATUS.md`](./STATUS.md): the platform implements the wide PC Web chassis, dual navigation, beveled primitives, authenticated role-aware shell, profile, content/admin, practice/Runner, progress/activity dashboard surfaces, the official Go wordmark treatment, a context-specific gopher mascot set, plus desktop visual baselines. Community and Project Library surfaces remain honest placeholders until Stage 5.
 
 ## Go language identity adaptation
 

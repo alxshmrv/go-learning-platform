@@ -81,7 +81,10 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("upgrade content schema: %v", err)
 	}
-	for _, table := range []string{"courses", "course_sections", "course_modules", "lessons", "lesson_versions", "lesson_blocks", "content_assets", "lesson_progress"} {
+	for _, table := range []string{
+		"courses", "course_sections", "course_modules", "lessons", "lesson_versions", "lesson_blocks",
+		"content_assets", "lesson_progress", "learning_activity_state", "learning_activity_days",
+	} {
 		if err := database.QueryRowContext(ctx, "SELECT to_regclass($1)", "public."+table).Scan(&tableName); err != nil {
 			t.Fatalf("query upgraded table %s: %v", table, err)
 		}
@@ -121,6 +124,37 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 	}
 	if !canSelectProgress || !canInsertProgress || canUpdateProgress || canDeleteProgress {
 		t.Fatalf("runtime progress privileges select=%t insert=%t update=%t delete=%t", canSelectProgress, canInsertProgress, canUpdateProgress, canDeleteProgress)
+	}
+	var canSelectActivity, canInsertActivity, canUpdateActivity, canDeleteActivity bool
+	for _, table := range []string{"learning_activity_state", "learning_activity_days"} {
+		if err := database.QueryRowContext(ctx, `
+			SELECT has_table_privilege('platform_app', $1, 'SELECT'),
+			       has_table_privilege('platform_app', $1, 'INSERT'),
+			       has_table_privilege('platform_app', $1, 'UPDATE'),
+			       has_table_privilege('platform_app', $1, 'DELETE')
+		`, table).Scan(&canSelectActivity, &canInsertActivity, &canUpdateActivity, &canDeleteActivity); err != nil {
+			t.Fatalf("read activity privileges for %s: %v", table, err)
+		}
+		if !canSelectActivity || !canInsertActivity || !canUpdateActivity || canDeleteActivity {
+			t.Fatalf("runtime activity privileges for %s select=%t insert=%t update=%t delete=%t", table, canSelectActivity, canInsertActivity, canUpdateActivity, canDeleteActivity)
+		}
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO learning_activity_state (user_sub, last_heartbeat_at)
+		VALUES ('migration-student', CURRENT_TIMESTAMP);
+		INSERT INTO learning_activity_days (user_sub, activity_date, active_seconds, last_activity_at)
+		VALUES ('migration-student', CURRENT_DATE, 30, CURRENT_TIMESTAMP);
+	`); err != nil {
+		t.Fatalf("insert activity downgrade probe: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 5); err == nil {
+		t.Fatal("activity downgrade with user data error = nil")
+	}
+	if _, err := database.ExecContext(ctx, `
+		DELETE FROM learning_activity_days WHERE user_sub = 'migration-student';
+		DELETE FROM learning_activity_state WHERE user_sub = 'migration-student';
+	`); err != nil {
+		t.Fatalf("remove activity downgrade probe: %v", err)
 	}
 	if _, err := database.ExecContext(ctx, `
 		INSERT INTO lesson_progress (user_sub, lesson_id, completed_lesson_version_id)

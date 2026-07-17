@@ -90,3 +90,53 @@ INSERT INTO lesson_progress (user_sub, lesson_id, completed_lesson_version_id)
 VALUES ($1, $2, $3)
 ON CONFLICT (user_sub, lesson_id) DO NOTHING
 RETURNING completed_lesson_version_id, completed_at;
+
+-- name: LockActivityState :one
+INSERT INTO learning_activity_state (user_sub, last_heartbeat_at)
+VALUES (sqlc.arg(user_sub), sqlc.arg(heartbeat_at))
+ON CONFLICT (user_sub) DO UPDATE
+SET last_heartbeat_at = learning_activity_state.last_heartbeat_at
+RETURNING last_heartbeat_at;
+
+-- name: AdvanceActivityState :one
+UPDATE learning_activity_state
+SET last_heartbeat_at = GREATEST(last_heartbeat_at, sqlc.arg(heartbeat_at))
+WHERE user_sub = sqlc.arg(user_sub)
+RETURNING last_heartbeat_at;
+
+-- name: UpsertActivityDay :one
+INSERT INTO learning_activity_days (
+    user_sub,
+    activity_date,
+    active_seconds,
+    last_activity_at
+)
+VALUES (
+    sqlc.arg(user_sub),
+    sqlc.arg(activity_date),
+    sqlc.arg(active_seconds),
+    sqlc.arg(activity_at)
+)
+ON CONFLICT (user_sub, activity_date) DO UPDATE
+SET active_seconds = learning_activity_days.active_seconds + EXCLUDED.active_seconds,
+    last_activity_at = GREATEST(learning_activity_days.last_activity_at, EXCLUDED.last_activity_at)
+RETURNING active_seconds, last_activity_at;
+
+-- name: ListActivityDays :many
+SELECT activity_date, active_seconds, last_activity_at
+FROM learning_activity_days
+WHERE user_sub = $1
+ORDER BY activity_date;
+
+-- name: GetLifetimeProgressCounts :one
+SELECT
+    (
+        SELECT count(*)
+        FROM practice_task_states state
+        WHERE state.user_sub = sqlc.arg(user_sub) AND state.completed
+    )::integer AS completed_tasks,
+    (
+        SELECT count(*)
+        FROM lesson_progress completion
+        WHERE completion.user_sub = sqlc.arg(user_sub)
+    )::integer AS completed_lessons;

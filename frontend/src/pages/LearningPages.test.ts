@@ -75,6 +75,15 @@ const progress: ProgressOverview = {
     completedIndependently: 0,
     completedAfterSolution: 0,
   },
+  activity: {
+    totalActiveSeconds: 0,
+    lastActivityAt: null,
+    currentStreakDays: 0,
+    longestStreakDays: 0,
+    todayActive: false,
+    calendar: [],
+  },
+  achievements: [],
   sections: [
     {
       id: 'section-demo',
@@ -221,8 +230,8 @@ describe('learning pages', () => {
             hasAvatar: false,
           } as T
         }
-        if (path === '/api/v1/progress') return progress as T
-        if (path === '/api/v1/progress/lessons/lesson-demo/complete') {
+        if (path.startsWith('/api/v1/progress?')) return progress as T
+        if (path.startsWith('/api/v1/progress/lessons/lesson-demo/complete?')) {
           completionBody = String(init?.body || '')
           return {
             ...progress,

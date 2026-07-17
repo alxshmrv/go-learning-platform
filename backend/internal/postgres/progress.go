@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"platform/backend/internal/dbsql"
@@ -48,6 +49,74 @@ func (repository *ProgressRepository) ListProgressLessonRows(
 	return records, nil
 }
 
+func (repository *ProgressRepository) ListActivityDays(
+	ctx context.Context,
+	subject string,
+) ([]progress.ActivityDayRecord, error) {
+	rows, err := dbsql.New(repository.pool).ListActivityDays(ctx, subject)
+	if err != nil {
+		return nil, fmt.Errorf("list learning activity days: %w", err)
+	}
+	records := make([]progress.ActivityDayRecord, len(rows))
+	for index, row := range rows {
+		if !row.ActivityDate.Valid || !row.LastActivityAt.Valid {
+			return nil, fmt.Errorf("list learning activity days: invalid persisted timestamp")
+		}
+		records[index] = progress.ActivityDayRecord{
+			Date: row.ActivityDate.Time, ActiveSeconds: int(row.ActiveSeconds),
+			LastActivityAt: row.LastActivityAt.Time,
+		}
+	}
+	return records, nil
+}
+
+func (repository *ProgressRepository) GetLifetimeCounts(
+	ctx context.Context,
+	subject string,
+) (progress.LifetimeCounts, error) {
+	row, err := dbsql.New(repository.pool).GetLifetimeProgressCounts(ctx, subject)
+	if err != nil {
+		return progress.LifetimeCounts{}, fmt.Errorf("get lifetime progress counts: %w", err)
+	}
+	return progress.LifetimeCounts{
+		CompletedTasks: int(row.CompletedTasks), CompletedLessons: int(row.CompletedLessons),
+	}, nil
+}
+
+func (repository *ProgressRepository) RecordActivity(
+	ctx context.Context,
+	heartbeat progress.ActivityHeartbeat,
+) error {
+	tx, err := repository.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin learning activity heartbeat: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	queries := dbsql.New(tx)
+	heartbeatAt := pgtype.Timestamptz{Time: heartbeat.At, Valid: true}
+	previous, err := queries.LockActivityState(ctx, dbsql.LockActivityStateParams{
+		UserSub: heartbeat.Subject, HeartbeatAt: heartbeatAt,
+	})
+	if err != nil {
+		return fmt.Errorf("lock learning activity state: %w", err)
+	}
+	credited := progress.CreditedActivitySeconds(previous.Time, heartbeat.At, heartbeat.ActiveSeconds)
+	if _, err := queries.AdvanceActivityState(ctx, dbsql.AdvanceActivityStateParams{
+		UserSub: heartbeat.Subject, HeartbeatAt: heartbeatAt,
+	}); err != nil {
+		return fmt.Errorf("advance learning activity state: %w", err)
+	}
+	if _, err := queries.UpsertActivityDay(ctx, dbsql.UpsertActivityDayParams{
+		UserSub:       heartbeat.Subject,
+		ActivityDate:  pgtype.Date{Time: heartbeat.LocalDate, Valid: true},
+		ActiveSeconds: int32(credited),
+		ActivityAt:    heartbeatAt,
+	}); err != nil {
+		return fmt.Errorf("upsert learning activity day: %w", err)
+	}
+	return commitProgressTransaction(ctx, tx)
+}
+
 func (repository *ProgressRepository) CompleteLesson(
 	ctx context.Context,
 	subject string,
@@ -69,7 +138,7 @@ func (repository *ProgressRepository) CompleteLesson(
 	if _, err := queries.GetLessonCompletion(ctx, dbsql.GetLessonCompletionParams{
 		UserSub: subject, LessonID: lessonID,
 	}); err == nil {
-		return commitLessonCompletion(ctx, tx)
+		return commitProgressTransaction(ctx, tx)
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("read lesson completion: %w", err)
 	}
@@ -98,12 +167,12 @@ func (repository *ProgressRepository) CompleteLesson(
 	}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("create lesson completion: %w", err)
 	}
-	return commitLessonCompletion(ctx, tx)
+	return commitProgressTransaction(ctx, tx)
 }
 
-func commitLessonCompletion(ctx context.Context, tx pgx.Tx) error {
+func commitProgressTransaction(ctx context.Context, tx pgx.Tx) error {
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit lesson completion: %w", err)
+		return fmt.Errorf("commit progress transaction: %w", err)
 	}
 	return nil
 }

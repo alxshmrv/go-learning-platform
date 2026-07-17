@@ -321,6 +321,206 @@
   font-size: 10px;
 }
 
+.activity-readouts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 7px;
+}
+
+.activity-readouts > div {
+  min-width: 0;
+  padding: 8px;
+  background: var(--surface);
+  border-top: 2px solid var(--surface);
+  border-right: 1px solid #afb4c2;
+  border-bottom: 3px solid var(--hairline);
+  border-left: 1px solid var(--ice);
+}
+
+.activity-readouts dt {
+  margin-bottom: 5px;
+  color: var(--chrome-indigo);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+}
+
+.activity-readouts dd {
+  overflow: hidden;
+  margin: 0;
+  color: var(--carbon);
+  font-family: "Arial Black", Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-calendar-shell {
+  margin: 0 7px 7px;
+  padding: 8px;
+  background: var(--surface);
+  border-top: 2px solid var(--chrome-indigo);
+  border-right: 1px solid var(--surface);
+  border-bottom: 2px solid var(--surface);
+  border-left: 2px solid var(--hairline);
+}
+
+.activity-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(20px, 1fr));
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activity-calendar li,
+.activity-calendar__legend i {
+  background: var(--platinum);
+  border-top: 1px solid var(--surface);
+  border-right: 1px solid #b8bdca;
+  border-bottom: 2px solid var(--hairline);
+  border-left: 1px solid var(--surface);
+}
+
+.activity-calendar li {
+  display: grid;
+  min-height: 23px;
+  place-items: center;
+}
+
+.activity-calendar li[data-level="1"],
+.activity-calendar__legend i[data-level="1"] {
+  color: var(--carbon);
+  background: var(--canvas-soft);
+}
+
+.activity-calendar li[data-level="2"],
+.activity-calendar__legend i[data-level="2"] {
+  color: var(--surface);
+  background: var(--canvas);
+}
+
+.activity-calendar li[data-level="3"],
+.activity-calendar__legend i[data-level="3"] {
+  color: var(--surface);
+  background: var(--chrome-indigo);
+  border-bottom-color: var(--chrome-shadow);
+}
+
+.activity-calendar time {
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.activity-calendar__legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  margin-top: 6px;
+  color: var(--chrome-indigo);
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.activity-calendar__legend span:first-child {
+  margin-right: auto;
+}
+
+.activity-calendar__legend i {
+  width: 10px;
+  height: 10px;
+}
+
+.activity-practice-summary {
+  margin: 0;
+  padding: 0 9px 9px;
+  color: var(--body-muted);
+  font-size: 9px;
+}
+
+.achievement-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 7px;
+  list-style: none;
+}
+
+.achievement-grid li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  min-height: 62px;
+  align-items: center;
+  gap: 7px;
+  padding: 7px;
+  background: var(--platinum);
+  border-top: 1px solid var(--surface);
+  border-right: 1px solid #afb4c2;
+  border-bottom: 3px solid var(--hairline);
+  border-left: 1px solid var(--surface);
+}
+
+.achievement-grid li[data-unlocked="true"] {
+  background: var(--surface);
+  border-top-color: var(--ice);
+  border-bottom-color: var(--chrome-indigo);
+}
+
+.achievement-grid__icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  color: var(--canvas-soft);
+  background: var(--muted-indigo);
+  border-top: 1px solid var(--ice);
+  border-bottom: 2px solid var(--chrome-shadow);
+}
+
+.achievement-grid li[data-unlocked="true"] .achievement-grid__icon {
+  color: var(--carbon);
+  background: var(--amber);
+  border-top-color: #ffe0a0;
+  border-bottom-color: var(--nav-gold);
+}
+
+.achievement-grid li > span:nth-child(2) {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.achievement-grid strong {
+  font-size: 10px;
+}
+
+.achievement-grid small {
+  margin-top: 2px;
+  color: var(--body-muted);
+  font-size: 8px;
+  line-height: 1.25;
+}
+
+.achievement-grid em {
+  grid-column: 1 / -1;
+  color: var(--chrome-indigo);
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.achievement-grid li[data-unlocked="true"] em {
+  color: var(--nav-gold);
+}
+
 .command-link {
   display: grid;
   grid-template-columns: 34px 1fr 16px;

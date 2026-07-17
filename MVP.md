@@ -1,6 +1,6 @@
 # Go Learning Platform — MVP
 
-> **Stage 2 Content platform, Stage 3 Practice и Stage 4A Completion/read model завершены.** MVP ещё не готов, текущая граница реализации — Stage 4B Activity, streak and achievements. Детальная фактическая матрица и проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
+> **Stage 2 Content platform, Stage 3 Practice и Stage 4 Progress завершены.** MVP ещё не готов, текущая граница реализации — Stage 5 Community and projects. Детальная фактическая матрица и проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
 
 ## 1. Цель MVP
 
@@ -273,7 +273,7 @@ Demo content загружается отдельным local seed/test fixture �
 
 **Stage 3B — Practice model: Complete.** Practice task и его files/checks публикуются immutable versions вместе с lesson; student получает только starter/latest files и безопасное состояние. Autosave хранит один последний snapshot, Run не увеличивает attempts, Test использует server-only stdout/Go hidden checks, увеличивает aggregate attempts и делает completion sticky. Format использует `go/format`, solution открывается явно и сохраняет `solutionViewed`; unrevealed solution и hidden source отсутствуют в browser payload. Unit/HTTP/PostgreSQL/component/disposable Playwright evidence проверяет version conflict, file-set boundary, hidden-data non-leakage, reload persistence и реальный Judge0 flow.
 
-**Статус Stage 3: Complete.** Stage 4A также завершён: exact lesson-version completion, lesson/course aggregation, dashboard/course map и recommended next lesson работают. Stage 4 целиком остаётся Partial, потому что active time, streak, activity calendar и achievements ещё не реализованы.
+**Статус Stage 3: Complete.** Stage 4 также завершён: exact lesson-version completion, lesson/course aggregation, dashboard/course map, active time, local streak, 42-day calendar и milestone achievements работают.
 
 ### Этап 4. Progress
 
@@ -284,7 +284,7 @@ Demo content загружается отдельным local seed/test fixture �
 - Achievements.
 - Recommended next lesson.
 
-**Статус: Partial, Stage 4A complete.** Task/lesson completion и version-safe append-only progress, основные dashboard metrics, course map и recommended next lesson закрыты unit/HTTP/PostgreSQL/Vue/Playwright evidence. Active time, streak, activity calendar и achievements относятся к Stage 4B.
+**Статус: Complete.** Task/lesson completion, version-safe append-only progress, dashboard/course map, recommended next lesson, server-capped active time, local streak, 42-day activity calendar и четыре milestone achievements закрыты unit/HTTP/PostgreSQL/Vue/Playwright evidence.
 
 ### Этап 5. Community и projects
 
@@ -322,15 +322,17 @@ MVP готов, когда подтверждены все сценарии:
 10. После completion код можно изменить и снова запустить без потери статуса.
 11. Lesson становится Completed только после обязательных tasks и явного completion action.
 12. Новая lesson version не сбрасывает ранее сохранённый progress.
-13. Пользователь пишет комментарий и ответ; другой пользователь их видит.
-14. Admin скрывает комментарий и запрещает пользователю новые комментарии.
-15. Admin импортирует GitHub project и ZIP; project viewer показывает дерево, README и annotations.
-16. Refresh GitHub project создаёт новый snapshot и не меняет старый задним числом.
-17. Imported project невозможно запустить.
-18. `docker compose up` поднимает healthy stack с чистого окружения по документированной инструкции.
-19. CI выполняет build, lint/format и тесты backend/frontend.
-20. Основные shell, lesson, practice, dashboard и admin screens проходят visual regression против `DESIGN.md` на поддерживаемом desktop viewport.
-21. Backend проходит `gofmt`, unit/HTTP/integration tests, race tests, `go vet`, `staticcheck` и `govulncheck`; generated `sqlc` code соответствует SQL sources.
+13. Видимая используемая страница увеличивает active time; hidden/idle page не увеличивает его, а dashboard
+    показывает локальный 42-дневный calendar, current streak и milestone achievements.
+14. Пользователь пишет комментарий и ответ; другой пользователь их видит.
+15. Admin скрывает комментарий и запрещает пользователю новые комментарии.
+16. Admin импортирует GitHub project и ZIP; project viewer показывает дерево, README и annotations.
+17. Refresh GitHub project создаёт новый snapshot и не меняет старый задним числом.
+18. Imported project невозможно запустить.
+19. `docker compose up` поднимает healthy stack с чистого окружения по документированной инструкции.
+20. CI выполняет build, lint/format и тесты backend/frontend.
+21. Основные shell, lesson, practice, dashboard и admin screens проходят visual regression против `DESIGN.md` на поддерживаемом desktop viewport.
+22. Backend проходит `gofmt`, unit/HTTP/integration tests, race tests, `go vet`, `staticcheck` и `govulncheck`; generated `sqlc` code соответствует SQL sources.
 
 ## 7. Definition of Done для каждой фичи
 

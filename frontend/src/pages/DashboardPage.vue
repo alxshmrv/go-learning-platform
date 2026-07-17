@@ -4,6 +4,11 @@ import { RouterLink } from 'vue-router'
 
 import gopherDashboard from '@/assets/brand/gopher-dashboard.png'
 import { lessonLocation, routeLocation, type PlatformRoute } from '@/app/navigation'
+import {
+  achievementPresentation,
+  activityLevel,
+  formatActiveTime,
+} from '@/features/progress/activity'
 import { progressErrorMessage, useProgressOverview } from '@/features/progress/api'
 import BevelPanel from '@/shared/ui/BevelPanel.vue'
 import ChromeIcon from '@/shared/ui/ChromeIcon.vue'
@@ -21,6 +26,13 @@ const modules = computed(() =>
   (progress.data.value?.sections || []).flatMap((section) => section.modules),
 )
 const aggregate = computed(() => progress.data.value?.aggregate)
+const activity = computed(() => progress.data.value?.activity)
+const achievements = computed(() =>
+  (progress.data.value?.achievements || []).map((achievement) => ({
+    ...achievement,
+    ...achievementPresentation[achievement.code],
+  })),
+)
 const progressError = computed(() =>
   progressErrorMessage(progress.error.value, 'Не удалось загрузить прогресс курса.'),
 )
@@ -47,8 +59,34 @@ const systems = computed(() => [
     value: progress.data.value ? `${progress.data.value.tasks.completed}/${progress.data.value.tasks.required}` : '—',
     state: progress.isPending.value || progress.isError.value ? 'idle' : 'ready',
   },
-  { label: 'Проекты', value: '0 снимков', state: 'ready' },
+  {
+    label: 'Серия',
+    value: activity.value ? `${activity.value.currentStreakDays} дн.` : '—',
+    state: progress.isPending.value || progress.isError.value ? 'idle' : 'ready',
+  },
 ] as const)
+
+const lastActivity = computed(() => {
+  if (!activity.value?.lastActivityAt) return 'Нет активности'
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(activity.value.lastActivityAt))
+})
+
+function calendarDayLabel(day: { date: string; activeSeconds: number }) {
+  const date = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' }).format(
+    new Date(`${day.date}T00:00:00`),
+  )
+  return `${date}: ${formatActiveTime(day.activeSeconds)}`
+}
+
+function achievementProgress(code: string, current: number, target: number) {
+  if (code === 'active_hour') return `${formatActiveTime(current)} / 1 ч`
+  return `${Math.min(current, target)} / ${target}`
+}
 
 const quickLinks: Array<{
   route: PlatformRoute
@@ -133,17 +171,79 @@ const quickLinks: Array<{
       </BevelPanel>
 
       <BevelPanel tone="inset">
-        <PanelHeader label="Учебная статистика" icon="activity" meta="Текущий курс" />
-        <div class="empty-module">
-          <div class="empty-module__glyph"><ChromeIcon name="activity" size="md" /></div>
-          <div>
-            <strong>{{ progress.data.value?.tasks.attempts || 0 }} попыток проверки</strong>
-            <p>
-              Самостоятельно завершено {{ progress.data.value?.tasks.completedIndependently || 0 }};
-              после просмотра решения — {{ progress.data.value?.tasks.completedAfterSolution || 0 }}.
-            </p>
+        <PanelHeader
+          label="Учебная активность"
+          icon="activity"
+          :meta="activity ? `Серия ${activity.currentStreakDays}` : '42 дня'"
+        />
+        <template v-if="activity">
+          <dl class="activity-readouts">
+            <div>
+              <dt>ACTIVE TIME</dt>
+              <dd>{{ formatActiveTime(activity.totalActiveSeconds) }}</dd>
+            </div>
+            <div>
+              <dt>CURRENT STREAK</dt>
+              <dd>{{ activity.currentStreakDays }} дн.</dd>
+            </div>
+            <div>
+              <dt>LAST ACTIVITY</dt>
+              <dd>{{ lastActivity }}</dd>
+            </div>
+          </dl>
+
+          <div class="activity-calendar-shell">
+            <ol class="activity-calendar" aria-label="Активность за последние 42 дня">
+              <li
+                v-for="day in activity.calendar"
+                :key="day.date"
+                :data-level="activityLevel(day.activeSeconds)"
+                :aria-label="calendarDayLabel(day)"
+              >
+                <time :datetime="day.date">{{ day.date.slice(8) }}</time>
+              </li>
+            </ol>
+            <div class="activity-calendar__legend" aria-hidden="true">
+              <span>42 ДНЯ НАЗАД</span>
+              <i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i>
+              <span>СЕГОДНЯ</span>
+            </div>
           </div>
-        </div>
+
+          <p class="activity-practice-summary">
+            {{ progress.data.value?.tasks.attempts || 0 }} попыток проверки · самостоятельно
+            {{ progress.data.value?.tasks.completedIndependently || 0 }} · после решения
+            {{ progress.data.value?.tasks.completedAfterSolution || 0 }}
+          </p>
+        </template>
+        <div v-else class="content-state" role="status">Собираем учебную активность…</div>
+      </BevelPanel>
+
+      <BevelPanel tone="light">
+        <PanelHeader
+          label="Достижения"
+          icon="activity"
+          :meta="`${achievements.filter((item) => item.unlocked).length}/${achievements.length}`"
+        />
+        <ul v-if="achievements.length" class="achievement-grid">
+          <li
+            v-for="achievement in achievements"
+            :key="achievement.code"
+            :data-unlocked="achievement.unlocked"
+          >
+            <span class="achievement-grid__icon">
+              <ChromeIcon :name="achievement.icon" size="sm" />
+            </span>
+            <span>
+              <strong>{{ achievement.title }}</strong>
+              <small>{{ achievement.detail }}</small>
+            </span>
+            <em>
+              {{ achievement.unlocked ? 'ОТКРЫТО' : achievementProgress(achievement.code, achievement.current, achievement.target) }}
+            </em>
+          </li>
+        </ul>
+        <div v-else class="content-state" role="status">Загружаем достижения…</div>
       </BevelPanel>
     </div>
 
@@ -172,9 +272,8 @@ const quickLinks: Array<{
         </dl>
       </BevelPanel>
 
-      <UtilityNotice label="STAGE 4A" title="Прогресс подключён">
-        Завершение уроков, course map и следующая рекомендация работают на реальных данных.
-        Активное время, streak и achievements остаются следующим срезом Stage 4.
+      <UtilityNotice label="STAGE 4" title="Учебный цикл подключён">
+        Завершение уроков, активное время, локальная серия, календарь и достижения работают на реальных данных.
       </UtilityNotice>
     </aside>
   </div>
