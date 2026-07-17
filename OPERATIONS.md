@@ -25,11 +25,40 @@ PostgreSQL, MinIO и приложение. Зашифрованный backup с�
 - DNS A/AAAA records для frontend и Keycloak domains, направленные на VPS;
 - открытые входящие TCP `80/443`; остальные service ports не публикуются;
 - `age`, `curl`, `jq` и `tar` на host;
+- Telegram bot с включённым Web Login OIDC в `@BotFather`;
 - свободное место минимум для текущих PostgreSQL data + MinIO data + одного временного backup bundle;
 - age identity создана и сохранена вне VPS; на VPS хранится только public recipient.
 
 Регулярно контролируй свободное место Docker volumes и `BACKUP_OUTPUT_DIR`. Сам факт небольшого текущего объёма
 не отменяет алерт до заполнения диска.
+
+## Telegram OIDC setup
+
+Telegram используется как [standard OIDC provider](https://core.telegram.org/bots/telegram-login), отдельный auth
+service или Keycloak plugin не нужен. В `@BotFather` открой `Bot Settings → Web Login`, создай OIDC client и зафиксируй:
+
+- allowed callback `https://<KEYCLOAK_DOMAIN>/realms/platform/broker/telegram/endpoint`;
+- frontend origin `https://<PLATFORM_DOMAIN>` в списке разрешённых URLs;
+- signing algorithm `RS256`;
+- выданные numeric client ID и client secret.
+
+Запиши credentials в `.env.production` как `TELEGRAM_OIDC_CLIENT_ID` и `TELEGRAM_OIDC_CLIENT_SECRET`. Платформа
+запрашивает только `openid profile`: scopes `email`, `phone` и `telegram:bot_access` намеренно не используются.
+Production config требует оба значения и не запускает API, если Telegram provider не настроен. После rotation
+secret повторно запусти one-shot job и smoke:
+
+```bash
+docker compose --env-file .env.production \
+  -f docker-compose.yml -f docker-compose.production.yml \
+  up --no-deps --force-recreate platform-keycloak-telegram-config
+PRODUCTION_ENV_FILE=.env.production make production-smoke
+```
+
+Первый Telegram login создаёт в Keycloak только роль `student`. Первый валидный API request создаёт отдельную
+`platform_users` row в application PostgreSQL; Keycloak database не используется как бизнес-таблица пользователей.
+После первого production start пройди один manual acceptance в приватном окне: нажми `Войти через Telegram`,
+подтверди вход, убедись в возврате в SPA без запроса email/phone и в отсутствии admin navigation. Затем проверь,
+что новый `sub` появился в `platform_users`; автоматический smoke намеренно не использует реальный Telegram account.
 
 ## First start and update
 
@@ -44,7 +73,7 @@ PRODUCTION_ENV_FILE=.env.production make production-smoke
 ```
 
 `production-config` проверяет topology, required secrets, internal-only services, MinIO credential separation,
-Caddy config, shell syntax и Keycloak token/session policy. Production one-shot job применяет 5-минутный access
+Caddy config, shell syntax, Keycloak token/session policy и Telegram OIDC contract. Production one-shot jobs применяют 5-минутный access
 token, 30-дневные SSO/client limits и strict refresh-token rotation даже к уже существующему realm, затем заменяет
 local Keycloak origins точным frontend HTTPS origin; wildcard или localhost не остаются. Уже истёкшую сессию
 продлить невозможно: после обновления такой пользователь входит заново один раз.
@@ -102,8 +131,8 @@ artifact из контролируемого off-host backup repository с ог�
 ## External monitoring and recovery
 
 Внешний monitor должен проверять `https://<frontend-domain>/health/live` и `/health/ready` с другой машины.
-После DNS/TLS, Keycloak, storage или release изменений запускай `make production-smoke`: он проверяет TLS,
-readiness, issuer, exact redirect origin, закрытый Keycloak admin route и MinIO put/read/delete/least privilege.
+После DNS/TLS, Keycloak, Telegram, storage или release изменений запускай `make production-smoke`: он проверяет TLS,
+readiness, issuer, exact redirect origin, Telegram broker button, закрытый Keycloak admin route и MinIO put/read/delete/least privilege.
 
 При инциденте сначала сохраняй logs и текущее состояние:
 

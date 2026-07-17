@@ -10,10 +10,17 @@ unset PRODUCTION_COMPOSE_EXTRA_FILE
 require_commands docker jq
 require_variables \
   PLATFORM_DOMAIN KEYCLOAK_DOMAIN ACME_EMAIL PLATFORM_PROXY_IP \
+  TELEGRAM_OIDC_CLIENT_ID TELEGRAM_OIDC_CLIENT_SECRET \
   MINIO_ROOT_USER MINIO_ROOT_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY S3_BUCKET \
   BACKUP_AGE_RECIPIENT BACKUP_OUTPUT_DIR
 
 "${repo_root}/scripts/test-keycloak-session-policy.sh"
+"${repo_root}/scripts/test-keycloak-telegram-config.sh"
+
+if [[ ! "${TELEGRAM_OIDC_CLIENT_ID}" =~ ^[0-9]+$ ]]; then
+  echo "TELEGRAM_OIDC_CLIENT_ID must be numeric" >&2
+  exit 1
+fi
 
 config_file=$(mktemp "${TMPDIR:-/tmp}/platform-production-config.XXXXXX")
 cleanup() {
@@ -27,7 +34,8 @@ production_compose config --format json > "${config_file}"
 jq -e \
   --arg proxyIp "${PLATFORM_PROXY_IP}" \
   --arg platformDomain "${PLATFORM_DOMAIN}" \
-  --arg keycloakDomain "${KEYCLOAK_DOMAIN}" '
+  --arg keycloakDomain "${KEYCLOAK_DOMAIN}" \
+  --arg telegramClientId "${TELEGRAM_OIDC_CLIENT_ID}" '
   ([.services | to_entries[] | select(.value.ports != null) | .key] == ["platform-proxy"]) and
   ([.services["platform-proxy"].ports[].published] | sort == ["443", "80"]) and
   (.services["platform-api"].ports == null) and
@@ -45,6 +53,10 @@ jq -e \
   (.services["platform-api"].depends_on["platform-content-seed"].condition == "service_completed_successfully") and
   (.services["platform-api"].depends_on["platform-keycloak-bootstrap"].condition == "service_completed_successfully") and
   (.services["platform-api"].depends_on["platform-keycloak-production-config"].condition == "service_completed_successfully") and
+  (.services["platform-api"].depends_on["platform-keycloak-telegram-config"].condition == "service_completed_successfully") and
+  (.services["platform-keycloak-telegram-config"].depends_on["platform-keycloak-production-config"].condition == "service_completed_successfully") and
+  (.services["platform-keycloak-telegram-config"].environment.TELEGRAM_OIDC_REQUIRED == "true") and
+  (.services["platform-keycloak-telegram-config"].environment.TELEGRAM_OIDC_CLIENT_ID == $telegramClientId) and
   (.services["platform-api"].depends_on["platform-minio-bootstrap"].condition == "service_completed_successfully")
 ' "${config_file}" >/dev/null
 
@@ -80,9 +92,17 @@ bash -n \
   "${repo_root}/scripts/prepare-ci-docker-host.sh" \
   "${repo_root}/scripts/test-prepare-ci-docker-host.sh" \
   "${repo_root}/scripts/test-keycloak-session-policy.sh" \
+  "${repo_root}/scripts/test-keycloak-telegram-config.sh" \
   "${repo_root}/infrastructure/keycloak/bootstrap.sh" \
   "${repo_root}/infrastructure/keycloak/session-policy.sh" \
-  "${repo_root}/infrastructure/keycloak/configure-production.sh"
+  "${repo_root}/infrastructure/keycloak/configure-production.sh" \
+  "${repo_root}/infrastructure/keycloak/configure-telegram.sh"
+
+jq -e '
+  ([.attributes[] | select(.name == "email")][0].required == null) and
+  ([.attributes[] | select(.name == "firstName")][0].required == null) and
+  ([.attributes[] | select(.name == "lastName")][0].required == null)
+' "${repo_root}/infrastructure/keycloak/telegram-user-profile.json" >/dev/null
 sh -n "${repo_root}/infrastructure/minio/bootstrap-production.sh"
 sh -n \
   "${repo_root}/scripts/e2e-stack.sh" \

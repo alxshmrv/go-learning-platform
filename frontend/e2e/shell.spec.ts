@@ -11,6 +11,12 @@ const frontendURL = 'http://localhost:13100'
 const apiURL = 'http://127.0.0.1:15200'
 const tokenURL = 'http://keycloak.localhost:18082/realms/platform/protocol/openid-connect/token'
 const thirtyDaysSeconds = 30 * 24 * 60 * 60
+const keycloakLogin = {
+  username: 'Имя пользователя или E-mail',
+  password: 'Пароль',
+  rememberMe: 'Запомнить меня',
+  submit: 'Вход',
+} as const
 
 function crc32(input: Buffer) {
   let crc = 0xffffffff
@@ -80,9 +86,9 @@ const admin = {
 async function login(page: Page, credentials = student) {
   await page.goto('/')
   await expect(page).toHaveURL(/\/realms\/platform\/protocol\/openid-connect\/auth/)
-  await page.getByLabel('Username or email').fill(credentials.username)
-  await page.getByLabel('Password', { exact: true }).fill(credentials.password)
-  await page.getByRole('button', { name: 'Sign In' }).click()
+  await page.getByLabel(keycloakLogin.username, { exact: true }).fill(credentials.username)
+  await page.getByLabel(keycloakLogin.password, { exact: true }).fill(credentials.password)
+  await page.getByRole('button', { name: keycloakLogin.submit, exact: true }).click()
   await expect(page).toHaveURL(`${frontendURL}/`)
 }
 
@@ -146,14 +152,14 @@ test('student authenticates through PKCE and sees the approved chrome surface', 
 test('PKCE keeps access tokens short and rotates a thirty-day refresh session', async ({ page }) => {
   await page.goto('/')
   await expect(page).toHaveURL(/\/realms\/platform\/protocol\/openid-connect\/auth/)
-  await page.getByLabel('Username or email').fill(student.username)
-  await page.getByLabel('Password', { exact: true }).fill(student.password)
-  await page.getByLabel('Remember me').check()
+  await page.getByLabel(keycloakLogin.username, { exact: true }).fill(student.username)
+  await page.getByLabel(keycloakLogin.password, { exact: true }).fill(student.password)
+  await page.getByLabel(keycloakLogin.rememberMe, { exact: true }).check()
 
   const initialResponsePromise = page.waitForResponse((response) =>
     response.url() === tokenURL && response.request().method() === 'POST',
   )
-  await page.getByRole('button', { name: 'Sign In' }).click()
+  await page.getByRole('button', { name: keycloakLogin.submit, exact: true }).click()
   const initialResponse = await initialResponsePromise
   const initial = await initialResponse.json() as {
     expires_in: number

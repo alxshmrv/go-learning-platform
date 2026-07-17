@@ -51,6 +51,12 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 1); err != nil {
 		t.Fatalf("migrate profiles up: %v", err)
 	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO user_profiles (subject, display_name)
+		VALUES ('legacy-profile-sub', 'Legacy profile')
+	`); err != nil {
+		t.Fatalf("seed legacy profile: %v", err)
+	}
 
 	var tableName sql.NullString
 	if err := database.QueryRowContext(ctx, "SELECT to_regclass('public.user_profiles')").Scan(&tableName); err != nil {
@@ -81,6 +87,17 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("upgrade content schema: %v", err)
 	}
+	var migratedUsers int
+	if err := database.QueryRowContext(ctx, `
+		SELECT count(*) FROM platform_users WHERE subject = 'legacy-profile-sub'
+	`).Scan(&migratedUsers); err != nil || migratedUsers != 1 {
+		t.Fatalf("backfilled platform users=%d error=%v", migratedUsers, err)
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO platform_users (subject) VALUES ('migration-student'), ('admin')
+	`); err != nil {
+		t.Fatalf("seed migration platform users: %v", err)
+	}
 	projectTx, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatalf("begin project downgrade probe: %v", err)
@@ -109,6 +126,25 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 	if err := projectTx.Commit(); err != nil {
 		t.Fatalf("commit project downgrade probe: %v", err)
 	}
+	if _, err := provider.DownTo(ctx, 8); err == nil {
+		t.Fatal("platform users downgrade with business users error = nil")
+	}
+	var preservedUsers int
+	if err := database.QueryRowContext(ctx, `
+		SELECT count(*) FROM platform_users
+		WHERE subject IN ('legacy-profile-sub', 'migration-student', 'admin')
+	`).Scan(&preservedUsers); err != nil || preservedUsers != 3 {
+		t.Fatalf("platform users after refused downgrade = %d, error = %v", preservedUsers, err)
+	}
+	if _, err := database.ExecContext(ctx, `
+		DELETE FROM user_profiles WHERE subject = 'legacy-profile-sub';
+		DELETE FROM platform_users;
+	`); err != nil {
+		t.Fatalf("remove business users before safe downgrade: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 8); err != nil {
+		t.Fatalf("downgrade empty platform users registry: %v", err)
+	}
 	if _, err := provider.DownTo(ctx, 7); err == nil {
 		t.Fatal("project library downgrade with snapshot data error = nil")
 	}
@@ -128,7 +164,17 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 8); err != nil {
 		t.Fatalf("reapply project library migration: %v", err)
 	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("reapply current user migration: %v", err)
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO platform_users (subject) VALUES ('migration-student'), ('admin')
+		ON CONFLICT (subject) DO NOTHING
+	`); err != nil {
+		t.Fatalf("seed platform users for downstream migration checks: %v", err)
+	}
 	for _, table := range []string{
+		"platform_users",
 		"courses", "course_sections", "course_modules", "lessons", "lesson_versions", "lesson_blocks",
 		"content_assets", "lesson_progress", "learning_activity_state", "learning_activity_days",
 		"community_comments", "community_member_states", "project_library_projects",
@@ -350,6 +396,9 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 	}
 	if _, err := database.ExecContext(ctx, "DELETE FROM lesson_blocks WHERE id = 'stage-2b-table-probe'"); err != nil {
 		t.Fatalf("remove Stage 2B downgrade probe: %v", err)
+	}
+	if _, err := database.ExecContext(ctx, "DELETE FROM platform_users"); err != nil {
+		t.Fatalf("remove business users before full safe rollback: %v", err)
 	}
 
 	if _, err := provider.DownTo(ctx, 0); err != nil {

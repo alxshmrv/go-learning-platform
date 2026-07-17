@@ -55,6 +55,11 @@ func TestLearningRepositoryPublishesImmutableVersionsAndRollsBackDraftReplacemen
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO platform_users (subject) VALUES ('student-integration')
+	`); err != nil {
+		t.Fatalf("seed platform user: %v", err)
+	}
 	fixture, err := os.ReadFile("../../db/fixtures/demo_content.sql")
 	if err != nil {
 		t.Fatalf("read demo fixture: %v", err)

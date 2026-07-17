@@ -7,7 +7,7 @@
 ## Текущий статус
 
 **Stage 6 Production readiness завершён.** Engineering scope MVP реализован: content/practice/progress/community/
-Project Library работают, production topology использует Caddy/TLS, Keycloak exact origins и self-hosted MinIO,
+Project Library и Telegram OIDC registration работают, production topology использует Caddy/TLS, Keycloak exact origins и self-hosted MinIO,
 а encrypted backup/restore проверен с полным уничтожением volumes. Live deploy и реальное наполнение курса не
 выполнялись. Подробная матрица находится в [`STATUS.md`](./STATUS.md), runbook — в
 [`OPERATIONS.md`](./OPERATIONS.md).
@@ -22,6 +22,10 @@ make up
 ```
 
 После healthchecks интерфейс доступен на <http://localhost:3100>. Неавторизованный browser автоматически перейдёт в Keycloak.
+Для Telegram-входа сначала создай OIDC client в `@BotFather` (`Bot Settings → Web Login`) и добавь Redirect URI
+`http://keycloak.localhost:18081/realms/platform/broker/telegram/endpoint` точно вместе с портом. Затем заполни
+`TELEGRAM_OIDC_CLIENT_ID` и `TELEGRAM_OIDC_CLIENT_SECRET` в `.env`: на странице входа появится `Войти через Telegram`,
+а новый пользователь получит только роль `student`. Без этих значений local stack использует demo accounts.
 
 Локальные demo accounts из `.env.example`:
 
@@ -42,7 +46,8 @@ make down
 
 - Vue 3 + TypeScript + Vite + Tailwind CSS;
 - Nintendo.com 2001 console-chrome shell по `DESIGN.md`;
-- Keycloak Authorization Code + PKCE, login/logout и независимые API role policies;
+- Keycloak Authorization Code + PKCE, Telegram OIDC без email/phone, login/logout и независимые API role policies;
+- отдельный `platform_users` registry в business PostgreSQL, создаваемый на первом authenticated API request;
 - реальный persisted UserProfile: display name, C# preference и private avatar;
 - course/lesson authoring и immutable publication, inline practice через изолированный Judge0;
 - progress, active time, streak/calendar/achievements, discussions/moderation и Project Library;
@@ -56,8 +61,8 @@ make down
 
 ## Что остаётся вне engineering MVP
 
-Demo lesson и две demo-задачи — fixtures, а не готовый курс. Live production deploy, high availability,
-регистрация, платежи, notifications, mobile shell и полный observability stack не входят в эту поставку.
+Demo lesson и две demo-задачи — fixtures, а не готовый курс. Live production deploy, real BotFather credentials,
+high availability, email/password registration, платежи, notifications, mobile shell и полный observability stack не входят в эту поставку.
 Production MinIO сознательно работает на том же single VPS; поэтому зашифрованную DR-копию обязательно выносить
 с host. Полный scope зафиксирован в [`MVP.md`](./MVP.md).
 

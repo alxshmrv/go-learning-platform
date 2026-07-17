@@ -29,6 +29,16 @@ func (testVerifier) Verify(_ context.Context, token string) (auth.Identity, erro
 	}
 }
 
+type testUsers struct {
+	subjects []string
+	err      error
+}
+
+func (users *testUsers) Ensure(_ context.Context, subject string) error {
+	users.subjects = append(users.subjects, subject)
+	return users.err
+}
+
 type testProfiles struct {
 	value  profile.Profile
 	avatar []byte
@@ -70,7 +80,7 @@ func (service *testProfiles) DeleteAvatar(_ context.Context, _ auth.Identity) (p
 
 func newTestHandler(profiles *testProfiles) http.Handler {
 	return NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
-		Verifier: testVerifier{}, Profiles: profiles, Readiness: func(context.Context) error { return nil },
+		Verifier: testVerifier{}, Users: &testUsers{}, Profiles: profiles, Readiness: func(context.Context) error { return nil },
 	})
 }
 
@@ -100,7 +110,7 @@ func TestHealthEndpoints(t *testing.T) {
 
 func TestReadinessFailsClosed(t *testing.T) {
 	handler := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
-		Verifier: testVerifier{}, Profiles: &testProfiles{}, Readiness: func(context.Context) error { return errors.New("down") },
+		Verifier: testVerifier{}, Users: &testUsers{}, Profiles: &testProfiles{}, Readiness: func(context.Context) error { return errors.New("down") },
 	})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
@@ -121,6 +131,34 @@ func TestProductAPIRequiresValidBearerToken(t *testing.T) {
 		if recorder.Code != http.StatusUnauthorized || recorder.Header().Get("WWW-Authenticate") == "" {
 			t.Fatalf("token %q response = %d", token, recorder.Code)
 		}
+	}
+}
+
+func TestAuthenticatedRequestEnsuresPlatformUser(t *testing.T) {
+	users := &testUsers{}
+	handler := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
+		Verifier: testVerifier{}, Users: users, Profiles: &testProfiles{},
+		Readiness: func(context.Context) error { return nil },
+	})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authenticatedRequest(http.MethodGet, "/api/v1/profile", "student-token", nil))
+
+	if recorder.Code != http.StatusOK || len(users.subjects) != 1 || users.subjects[0] != "student-sub" {
+		t.Fatalf("status = %d, ensured subjects = %v", recorder.Code, users.subjects)
+	}
+}
+
+func TestUserProvisioningFailureStopsAuthenticatedRequest(t *testing.T) {
+	profiles := &testProfiles{}
+	handler := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
+		Verifier: testVerifier{}, Users: &testUsers{err: errors.New("database unavailable")}, Profiles: profiles,
+		Readiness: func(context.Context) error { return nil },
+	})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authenticatedRequest(http.MethodGet, "/api/v1/profile", "student-token", nil))
+
+	if recorder.Code != http.StatusInternalServerError || profiles.value.Subject != "" {
+		t.Fatalf("status = %d, profile = %+v", recorder.Code, profiles.value)
 	}
 }
 
@@ -183,7 +221,7 @@ func TestInternalFailureIsLoggedOnceWithRequestOutcome(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, nil))
 	handler := NewHandler(logger, Dependencies{
-		Verifier: testVerifier{}, Profiles: &testProfiles{getErr: errors.New("database unavailable")},
+		Verifier: testVerifier{}, Users: &testUsers{}, Profiles: &testProfiles{getErr: errors.New("database unavailable")},
 		Readiness: func(context.Context) error { return nil },
 	})
 	recorder := httptest.NewRecorder()

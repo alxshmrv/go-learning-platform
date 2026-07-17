@@ -4,6 +4,11 @@
   "displayName": "Go Backend Learning Platform",
   "registrationAllowed": false,
   "registrationEmailAsUsername": false,
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "ru"
+  ],
+  "defaultLocale": "ru",
   "rememberMe": true,
   "accessTokenLifespan": 300,
   "ssoSessionIdleTimeout": 2592000,

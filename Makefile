@@ -62,6 +62,7 @@ migration-status:
 compose-config:
 	./scripts/test-e2e-stack.sh
 	./scripts/test-prepare-ci-docker-host.sh
+	./scripts/test-keycloak-telegram-config.sh
 	docker compose config --quiet
 	docker compose -f docker-compose.yml -f docker-compose.e2e.yml config --quiet
 	PRODUCTION_ENV_FILE=.env.production.example ./scripts/validate-production-config.sh

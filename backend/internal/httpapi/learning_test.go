@@ -119,7 +119,7 @@ func (service *testLearning) OpenContentImage(context.Context, string) (io.ReadC
 
 func newLearningTestHandler(service *testLearning) http.Handler {
 	return NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
-		Verifier: testVerifier{}, Profiles: &testProfiles{}, Learning: service,
+		Verifier: testVerifier{}, Users: &testUsers{}, Profiles: &testProfiles{}, Learning: service,
 		Readiness: func(context.Context) error { return nil },
 	})
 }

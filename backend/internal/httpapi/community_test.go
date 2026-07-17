@@ -43,7 +43,7 @@ func (service *testCommunity) SetRestriction(context.Context, string, string, bo
 
 func communityHandler(service CommunityService) http.Handler {
 	return NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
-		Verifier: testVerifier{}, Profiles: &testProfiles{}, Community: service,
+		Verifier: testVerifier{}, Users: &testUsers{}, Profiles: &testProfiles{}, Community: service,
 		Readiness: func(context.Context) error { return nil },
 	})
 }

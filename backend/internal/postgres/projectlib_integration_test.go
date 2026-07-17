@@ -64,6 +64,11 @@ func TestProjectLibraryRepositoryKeepsSnapshotsImmutableAndValidatesProjectComme
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO platform_users (subject) VALUES ('student')
+	`); err != nil {
+		t.Fatalf("seed platform user: %v", err)
+	}
 	pool, err := pgxpool.New(ctx, connectionString)
 	if err != nil {
 		t.Fatalf("open pool: %v", err)

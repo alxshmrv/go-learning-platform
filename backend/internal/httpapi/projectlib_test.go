@@ -70,7 +70,7 @@ func (service *testProjects) DeleteAnnotation(_ context.Context, projectID, anno
 
 func projectHandler(service ProjectLibraryService) http.Handler {
 	return NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
-		Verifier: testVerifier{}, Profiles: &testProfiles{}, Projects: service,
+		Verifier: testVerifier{}, Users: &testUsers{}, Profiles: &testProfiles{}, Projects: service,
 		Readiness: func(context.Context) error { return nil },
 	})
 }

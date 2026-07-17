@@ -65,6 +65,12 @@ func TestProgressRepositoryCompletionIsVersionSafeIdempotentAndUserScoped(t *tes
 	if _, err := database.ExecContext(ctx, string(fixture)); err != nil {
 		t.Fatalf("apply demo fixture: %v", err)
 	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO platform_users (subject) VALUES
+		('student-1'), ('student-2'), ('student-3'), ('student-isolated')
+	`); err != nil {
+		t.Fatalf("seed platform users: %v", err)
+	}
 
 	pool, err := pgxpool.New(ctx, connectionString)
 	if err != nil {

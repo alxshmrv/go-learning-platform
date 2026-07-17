@@ -33,6 +33,8 @@ POSTGRES_APP_PASSWORD=rehearsal-postgres-app
 KEYCLOAK_DB_PASSWORD=rehearsal-keycloak-db
 KEYCLOAK_ADMIN_USERNAME=rehearsal-admin
 KEYCLOAK_ADMIN_PASSWORD=rehearsal-keycloak-admin-password
+TELEGRAM_OIDC_CLIENT_ID=123456789
+TELEGRAM_OIDC_CLIENT_SECRET=rehearsal-telegram-oidc-secret
 POSTGRES_LEGACY_PASSWORD=
 MINIO_ROOT_USER=rehearsal-minio-root
 MINIO_ROOT_PASSWORD=rehearsal-minio-root-password
@@ -84,7 +86,7 @@ production_compose exec -T \
   platform-postgres \
   psql --host 127.0.0.1 --username platform_bootstrap --dbname platform \
     --set ON_ERROR_STOP=1 \
-    --command "INSERT INTO user_profiles (subject, display_name) VALUES ('stage6-restore-probe', 'Stage 6 restore probe');" >/dev/null
+    --command "INSERT INTO platform_users (subject) VALUES ('stage6-restore-probe'); INSERT INTO user_profiles (subject, display_name) VALUES ('stage6-restore-probe', 'Stage 6 restore probe');" >/dev/null
 
 production_compose run --rm --no-deps \
   --entrypoint /bin/sh \

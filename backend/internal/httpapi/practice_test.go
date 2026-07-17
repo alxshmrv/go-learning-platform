@@ -78,7 +78,7 @@ func (service *testPractice) ViewSolution(context.Context, string, string, strin
 
 func newPracticeTestHandler(service *testPractice) http.Handler {
 	return NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
-		Verifier: testVerifier{}, Profiles: &testProfiles{}, Practice: service,
+		Verifier: testVerifier{}, Users: &testUsers{}, Profiles: &testProfiles{}, Practice: service,
 		PracticeRateLimiter: &testPracticeRateLimiter{allowed: true},
 		Readiness:           func(context.Context) error { return nil },
 	})
@@ -200,7 +200,7 @@ func TestPracticeSpikeRateLimitUsesVerifiedSubjectAndDirectPeerIP(t *testing.T) 
 	service := &testPractice{}
 	limiter := &testPracticeRateLimiter{retryAfter: 1500 * time.Millisecond}
 	handler := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
-		Verifier: testVerifier{}, Profiles: &testProfiles{}, Practice: service,
+		Verifier: testVerifier{}, Users: &testUsers{}, Profiles: &testProfiles{}, Practice: service,
 		PracticeRateLimiter: limiter,
 		Readiness:           func(context.Context) error { return nil },
 	})
@@ -257,7 +257,7 @@ func (service *cancellationPractice) RunSpike(ctx context.Context, _, _ string) 
 func TestPracticeSpikePropagatesRequestCancellation(t *testing.T) {
 	service := &cancellationPractice{started: make(chan struct{})}
 	handler := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
-		Verifier: testVerifier{}, Profiles: &testProfiles{}, Practice: service,
+		Verifier: testVerifier{}, Users: &testUsers{}, Profiles: &testProfiles{}, Practice: service,
 		PracticeRateLimiter: &testPracticeRateLimiter{allowed: true},
 		Readiness:           func(context.Context) error { return nil },
 	})

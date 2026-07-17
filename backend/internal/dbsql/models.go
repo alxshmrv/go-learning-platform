@@ -127,6 +127,11 @@ type LessonVersion struct {
 	PublishedAt    pgtype.Timestamptz `json:"published_at"`
 }
 
+type PlatformUser struct {
+	Subject   string             `json:"subject"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type PracticeTask struct {
 	ID        string             `json:"id"`
 	LessonID  string             `json:"lesson_id"`

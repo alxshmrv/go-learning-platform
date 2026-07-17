@@ -213,6 +213,15 @@ OIDC/JWT tests не должны зависеть от публичного Keyc
 - cancellation и unavailable issuer;
 - неизменяемый `sub` как identity key.
 
+Telegram OIDC не вызывается из normal CI/E2E. Контракт проверяется на трёх границах:
+
+- provisioning script: credentials pair/required mode, OIDC endpoints/scopes, disabled UserInfo, PKCE S256 и hardcoded `student` mapper;
+- real local Keycloak: provider representation, email-free user profile и broker button на login page;
+- PostgreSQL/HTTP: первый authenticated request создаёт `platform_users`, повторный не дублирует row, а failure останавливает handler.
+
+Полный внешний Telegram authorization требует реальных BotFather credentials и выполняется вручную как release
+acceptance в целевом окружении; секреты и публичный Telegram endpoint не используются в repository tests.
+
 Полный PKCE flow остаётся в Playwright/Compose, поскольку browser redirects и realm configuration являются отдельным сквозным контрактом.
 
 ### 6.8 PostgreSQL, sqlc и migrations
@@ -608,6 +617,8 @@ Playwright запускает отдельный disposable Compose project, н�
 - profile PostgreSQL repository integration;
 - avatar S3 lifecycle и partial-failure behavior;
 - OIDC/JWKS contract;
+- Telegram identity-provider provisioning, email-free first broker login и только `student` role mapping;
+- idempotent `platform_users` provisioning, legacy-subject backfill и FK на user-owned data;
 - HTTP auth/role/Problem Details;
 - auth-adapter tests фиксируют callback registration до `init()` и сохранение session при transient refresh failure;
 - PKCE Playwright contract фиксирует 5-минутный access token, 30-дневную refresh session, независимые browser tabs,

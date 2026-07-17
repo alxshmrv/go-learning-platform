@@ -4,8 +4,10 @@
 
 ## Текущий этап
 
-**Stage 6 complete: Production readiness.** Engineering scope MVP реализован и проходит production-like release
-rehearsal. Live production deploy и реальное наполнение курса остаются отдельными действиями.
+**Stage 6 complete: Production readiness; Telegram registration extension implemented.** Engineering scope MVP
+реализован. Telegram OIDC provisioning, Keycloak broker button, `student` mapper и business `platform_users`
+boundary проверены локально; полный внешний authorization требует реальных BotFather credentials. Live production
+deploy и реальное наполнение курса остаются отдельными действиями.
 
 Платформа имеет редактируемую иерархию курса, полный набор content/practice blocks и сквозную immutable
 publication lesson + task versions. Student выполняет короткие multi-file programs через Judge0, явно завершает
@@ -21,6 +23,7 @@ Demo lesson и две demo-задачи остаются заменяемыми 
 | --- | --- | --- |
 | 0. Foundation | Complete | Go/Vue scaffold, feature boundaries, PostgreSQL, goose/sqlc/migrator, Keycloak, MinIO, Makefile, full dependency-aware Compose и CI gates работают. |
 | 1. Identity и shell | Complete | Authorization Code + PKCE, login/logout, JWT issuer/audience/signature validation, student/admin guards, persisted UserProfile, private avatar и wide console shell проверены end-to-end. |
+| Telegram registration | Repository complete | Official Telegram OIDC настраивается one-shot job без email/phone/UserInfo, first broker login выдаёт только `student`, а первый API request создаёт `platform_users`; реальный Telegram consent ожидает BotFather credentials/live domain. |
 | 2A. Content spine | Complete | Versioned content schema, immutable published versions, четыре базовых block types, отдельная demo fixture, student course/lesson и минимальный admin Draft → Preview → Published flow проверены end-to-end. |
 | Judge0 stdout risk spike | Complete | Consumer-owned adapter, internal-only authenticated topology, bounded execution/result contract и один реальный isolated PKCE E2E stdout run проверены. |
 | 2B. Content completion | Complete | Atomic optimistic tree operations, full Stage 2 block model, Markdown/table preview, private image и allowlisted YouTube authoring/publication проверены end-to-end. |
@@ -38,6 +41,9 @@ Demo lesson и две demo-задачи остаются заменяемыми 
 - Весь application UI открывается только после Keycloak login; public landing отсутствует.
 - `keycloak-js` использует Authorization Code Flow + PKCE S256, хранит tokens только в памяти, заранее обновляет
   5-минутный access token внутри 30-дневной session, принимает rotated refresh token и выполняет logout через IdP.
+- Keycloak login page показывает Telegram OIDC broker; email/phone не запрашиваются, парольная форма остаётся для admin.
+- Каждый verified `student/admin` до product handler идемпотентно регистрируется в business `platform_users`;
+  profile/practice/progress/activity/community rows имеют FK на этот registry.
 - Router создаётся после обработки OIDC callback, поэтому authorization code не остаётся в URL.
 - Student не видит admin navigation и перенаправляется с `/admin`; admin route дополнительно подтверждает роль через API.
 - Реальный профиль читает и сохраняет display name и C# preference, загружает/показывает/удаляет private avatar. Несохранённый form draft не перезаписывается Query refetch или avatar mutation, а shell берёт display name из UserProfile с token claim только как начальным fallback.
@@ -109,7 +115,7 @@ Demo lesson и две demo-задачи остаются заменяемыми 
 
 ### Containers и DX
 
-- Base Compose graph: business PostgreSQL → role/database bootstrap → migrator → local content seed, параллельно Keycloak/MinIO bootstrap и Judge0 PostgreSQL+Redis → API server → cgroup-v2 worker, затем platform API → frontend.
+- Base Compose graph: business PostgreSQL → role/database bootstrap → migrator → local content seed, параллельно Keycloak/local bootstrap/optional Telegram OIDC provisioning, MinIO bootstrap и Judge0 PostgreSQL+Redis → API server → cgroup-v2 worker, затем platform API → frontend.
 - Realm, clients, roles и audience mapper хранятся в Git без credentials; local student/admin создаются идемпотентным env-driven bootstrap.
 - PostgreSQL 18.4, Keycloak 26.7.0 и MinIO/mc images закреплены tag + multi-arch digest. Runner image закрепляет upstream Judge0 1.13.1, checksum-verified isolate 2.2.1 и официальный checksum-verified Go 1.26.5; Go 1.13.5 удалён. Compiler использует отдельный finite budget и private copy immutable prebuilt `std` cache; privileged требуется только execution worker.
 - Production override публикует только Caddy `80/443`, оставляет остальные services internal-only, требует явные
@@ -134,6 +140,8 @@ Demo lesson и две demo-задачи остаются заменяемыми 
   adapter tests, а full browser journey использует admin ZIP import.
 - Live production deploy и внешний постоянно работающий uptime monitor не выполнялись; repository rehearsal и
   smoke доказывают release contract, а не состояние конкретного VPS.
+- Внешний Telegram consent/token exchange не выполнен без реальных BotFather credentials и публичного callback;
+  repository evidence покрывает Keycloak provider/mapper/login page и fail-closed production configuration.
 - Realm export намеренно остаётся local; production one-shot provisioning заменяет client redirect URI/web origin
   exact HTTPS frontend origin и проверяет отсутствие localhost.
 - Production provider выбран: pinned self-hosted MinIO на том же single VPS. Это экономично для ожидаемого объёма,

@@ -181,6 +181,21 @@ services:
         condition: service_healthy
     restart: "no"
 
+  platform-keycloak-telegram-config:
+    image: go-learning-platform-keycloak:26.7.0
+    pull_policy: never
+    entrypoint: ["/opt/keycloak/bootstrap/configure-telegram.sh"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-platform-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-local-keycloak-admin-password}
+      TELEGRAM_OIDC_CLIENT_ID: ${TELEGRAM_OIDC_CLIENT_ID:-}
+      TELEGRAM_OIDC_CLIENT_SECRET: ${TELEGRAM_OIDC_CLIENT_SECRET:-}
+      TELEGRAM_OIDC_REQUIRED: "false"
+    depends_on:
+      platform-keycloak:
+        condition: service_healthy
+    restart: "no"
+
   platform-minio:
     image: quay.io/minio/minio:RELEASE.2025-06-13T11-33-47Z@sha256:064117214caceaa8d8a90ef7caa58f2b2aeb316b5156afe9ee8da5b4d83e12c8
     command: ["server", "/data", "--console-address", ":9001"]
@@ -309,6 +324,8 @@ services:
       platform-content-seed:
         condition: service_completed_successfully
       platform-keycloak-bootstrap:
+        condition: service_completed_successfully
+      platform-keycloak-telegram-config:
         condition: service_completed_successfully
       platform-minio-bootstrap:
         condition: service_completed_successfully

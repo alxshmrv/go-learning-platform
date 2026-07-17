@@ -64,7 +64,7 @@ func (service *testProgress) RecordActivity(
 
 func newProgressTestHandler(service *testProgress) http.Handler {
 	return NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), Dependencies{
-		Verifier: testVerifier{}, Profiles: &testProfiles{}, Progress: service,
+		Verifier: testVerifier{}, Users: &testUsers{}, Profiles: &testProfiles{}, Progress: service,
 		Readiness: func(context.Context) error { return nil },
 	})
 }

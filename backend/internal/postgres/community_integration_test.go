@@ -61,6 +61,9 @@ func TestCommunityRepositoryThreadsModerationAndRestrictions(t *testing.T) {
 		t.Fatalf("apply fixture: %v", err)
 	}
 	if _, err := database.ExecContext(ctx, `
+		INSERT INTO platform_users (subject) VALUES
+		('student-1'), ('student-2'), ('admin')
+		ON CONFLICT (subject) DO NOTHING;
 		INSERT INTO user_profiles (subject, display_name) VALUES
 		('student-1', 'Первый студент'), ('student-2', 'Второй студент')
 		ON CONFLICT (subject) DO UPDATE SET display_name = EXCLUDED.display_name

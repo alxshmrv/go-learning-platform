@@ -38,6 +38,10 @@ type ProfileService interface {
 	DeleteAvatar(context.Context, auth.Identity) (profile.Profile, error)
 }
 
+type UserProvisioner interface {
+	Ensure(context.Context, string) error
+}
+
 type LearningService interface {
 	PublishedCourse(context.Context) (learning.Course, error)
 	AdminCourse(context.Context) (learning.Course, error)
@@ -91,6 +95,7 @@ type ProjectLibraryService interface {
 
 type Dependencies struct {
 	Verifier            auth.Verifier
+	Users               UserProvisioner
 	Profiles            ProfileService
 	Learning            LearningService
 	Practice            PracticeService
@@ -164,7 +169,7 @@ func NewHandler(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", health("live"))
 	mux.HandleFunc("GET /health/ready", ready(dependencies.Readiness))
-	mux.Handle("/api/", authenticate(dependencies.Verifier, captureRoute(api)))
+	mux.Handle("/api/", authenticate(dependencies.Verifier, dependencies.Users, captureRoute(api)))
 	mux.HandleFunc("/", notFound)
 
 	return requestBoundary(logger, mux)
@@ -221,7 +226,7 @@ func writeCodedProblem(w http.ResponseWriter, status int, title, detail, code st
 
 type identityContextKey struct{}
 
-func authenticate(verifier auth.Verifier, next http.Handler) http.Handler {
+func authenticate(verifier auth.Verifier, users UserProvisioner, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		header := request.Header.Get("Authorization")
 		parts := strings.Fields(header)
@@ -236,6 +241,17 @@ func authenticate(verifier auth.Verifier, next http.Handler) http.Handler {
 		}
 		if !identity.HasRole(auth.RoleStudent) && !identity.HasRole(auth.RoleAdmin) {
 			writeProblem(w, http.StatusForbidden, "Forbidden", "Platform role is required.")
+			return
+		}
+		if users == nil {
+			err := errors.New("user provisioner is not configured")
+			recordRequestFailure(request.Context(), err)
+			writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "The request could not be completed.")
+			return
+		}
+		if err := users.Ensure(request.Context(), identity.Subject); err != nil {
+			recordRequestFailure(request.Context(), err)
+			writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "The request could not be completed.")
 			return
 		}
 		ctx := context.WithValue(request.Context(), identityContextKey{}, identity)

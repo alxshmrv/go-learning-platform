@@ -16,6 +16,13 @@ services:
     environment:
       KEYCLOAK_INTERNAL_URL: http://platform-keycloak:18082
 
+  platform-keycloak-telegram-config:
+    environment:
+      KEYCLOAK_INTERNAL_URL: http://platform-keycloak:18082
+      TELEGRAM_OIDC_CLIENT_ID: ""
+      TELEGRAM_OIDC_CLIENT_SECRET: ""
+      TELEGRAM_OIDC_REQUIRED: "false"
+
   platform-api:
     environment:
       OIDC_ISSUER_URL: http://keycloak.localhost:18082/realms/platform

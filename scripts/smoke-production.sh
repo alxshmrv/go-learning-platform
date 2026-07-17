@@ -30,6 +30,11 @@ status_args+=("${curl_args[@]:3}")
 
 platform_url="https://${PLATFORM_DOMAIN}"
 keycloak_url="https://${KEYCLOAK_DOMAIN}"
+login_page=$(mktemp "${TMPDIR:-/tmp}/platform-login.XXXXXX")
+cleanup() {
+  rm -f "${login_page}"
+}
+trap cleanup EXIT INT TERM
 
 live=$(curl "${curl_args[@]}" "${platform_url}/health/live")
 ready=$(curl "${curl_args[@]}" "${platform_url}/health/ready")
@@ -43,7 +48,7 @@ if [[ "${issuer}" != "${keycloak_url}/realms/platform" ]]; then
   exit 1
 fi
 
-valid_status=$(curl "${curl_args[@]}" --output /dev/null --write-out '%{http_code}' --get \
+valid_status=$(curl "${curl_args[@]}" --output "${login_page}" --write-out '%{http_code}' --get \
   --data-urlencode client_id=platform-web \
   --data-urlencode "redirect_uri=${platform_url}/" \
   --data-urlencode response_type=code \
@@ -53,6 +58,14 @@ valid_status=$(curl "${curl_args[@]}" --output /dev/null --write-out '%{http_cod
   "${keycloak_url}/realms/platform/protocol/openid-connect/auth")
 if [[ "${valid_status}" != "200" ]]; then
   echo "production redirect URI was rejected with ${valid_status}" >&2
+  exit 1
+fi
+if ! grep -Fq '/realms/platform/broker/telegram/login' "${login_page}"; then
+  echo "Telegram identity-provider button is missing from the production login page" >&2
+  exit 1
+fi
+if ! grep -Fq 'Войти через Telegram' "${login_page}"; then
+  echo "Telegram identity-provider label is missing from the production login page" >&2
   exit 1
 fi
 
@@ -96,4 +109,4 @@ production_compose run --rm --no-deps \
     fi
   '
 
-echo "production smoke passed: TLS, health, Keycloak origin and MinIO contract"
+echo "production smoke passed: TLS, health, Telegram login, Keycloak origin and MinIO contract"

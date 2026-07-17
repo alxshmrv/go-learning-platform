@@ -76,6 +76,11 @@ func (q *Queries) ClearProfileAvatar(ctx context.Context, subject string) (Clear
 }
 
 const createProfile = `-- name: CreateProfile :exec
+WITH ensured_user AS (
+    INSERT INTO platform_users (subject)
+    VALUES ($1)
+    ON CONFLICT (subject) DO NOTHING
+)
 INSERT INTO user_profiles (subject, display_name)
 VALUES ($1, $2)
 ON CONFLICT (subject) DO NOTHING

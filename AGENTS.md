@@ -29,9 +29,9 @@
 В репозитории реализован следующий срез:
 
 - `frontend/` — защищённая Vue SPA с Keycloak PKCE, role guard, real profile/avatar/course/lesson/progress/community/project queries, recoverable tree/lesson/practice editor, inline multi-file Monaco practice, discussions/moderation, searchable Project Library с read-only Monaco viewer и admin import/annotation console, shell-owned active-time heartbeat, real dashboard/course map, wide PC shell, Vitest coverage и Playwright/axe;
-- `backend/` — Go API с OIDC/JWT boundary, profile/content/admin/practice/progress/activity/community/project endpoints, pgx/sqlc persistence, atomic course-tree editing, immutable lesson/task publication и project snapshots, serialized comment moderation/restrictions, bounded GitHub/ZIP import, server-capped daily activity aggregation, safe Markdown renderers, private S3 objects, hardened Judge0 adapter, readiness и отдельным `cmd/migrate`;
-- `docker-compose.yml` — PostgreSQL, migrator, отдельный local content seed, Keycloak + local bootstrap, MinIO + bucket bootstrap, internal-only Judge0 PostgreSQL/Redis/API/worker, platform API и frontend с health/dependency graph;
-- `docker-compose.production.yml` — Caddy/TLS edge, exact production Keycloak origins, self-hosted private MinIO с отдельным application user, required secrets, disabled demo bootstrap и service hardening;
+- `backend/` — Go API с OIDC/JWT boundary, обязательным `platform_users` provisioning на первом authenticated request, profile/content/admin/practice/progress/activity/community/project endpoints, pgx/sqlc persistence, atomic course-tree editing, immutable lesson/task publication и project snapshots, serialized comment moderation/restrictions, bounded GitHub/ZIP import, server-capped daily activity aggregation, safe Markdown renderers, private S3 objects, hardened Judge0 adapter, readiness и отдельным `cmd/migrate`;
+- `docker-compose.yml` — PostgreSQL, migrator, отдельный local content seed, Keycloak + local bootstrap + optional Telegram OIDC provisioning, MinIO + bucket bootstrap, internal-only Judge0 PostgreSQL/Redis/API/worker, platform API и frontend с health/dependency graph;
+- `docker-compose.production.yml` — Caddy/TLS edge, exact production Keycloak origins, required BotFather OIDC credentials, self-hosted private MinIO с отдельным application user, disabled demo bootstrap и service hardening;
 - `docker-compose.rehearsal.yml` + production scripts — disposable local TLS, encrypted backup/restore, external smoke и destructive production-like release rehearsal;
 - `docker-compose.e2e.yml` + `scripts/e2e-stack.sh` — disposable Playwright project с отдельными ports/volumes и deterministic content/project-object reset, без reuse developer database;
 - `.github/workflows/ci.yml` — bounded push/PR backend/frontend/config gates; `.github/workflows/release-readiness.yml` — ручной isolated PKCE/Judge0 E2E и full production-like rehearsal перед release;
@@ -51,6 +51,8 @@ Identity/profile, shell, Content platform, Practice, Progress, Community, Projec
 ## Product invariants
 
 - Весь application content доступен только после авторизации; публичного landing в MVP нет.
+- Email/password self-registration выключена; Telegram OIDC first login без email/phone создаёт только `student`, а admin остаётся password-managed.
+- Каждый verified Keycloak `sub` обязан иметь `platform_users` row в business PostgreSQL до выполнения product handler; user-owned tables ссылаются на неё FK.
 - Язык UI и контента — русский.
 - Курс один; порядок рекомендуемый, но все published lessons доступны всегда.
 - C# comparisons — сворачиваемые optional blocks; profile preference может раскрывать их автоматически.
@@ -83,7 +85,7 @@ Identity/profile, shell, Content platform, Practice, Progress, Community, Projec
 - Frontend: Vue 3 + TypeScript + Vite + Tailwind CSS.
 - Admin: protected routes в той же Vue SPA, не отдельное приложение.
 - Data: PostgreSQL через `pgx/v5`; type-safe SQL генерирует `sqlc`; миграции — SQL через `goose`.
-- Auth: Keycloak OIDC/JWT с roles `student` и `admin`, self-registration disabled.
+- Auth: Keycloak OIDC/JWT с roles `student` и `admin`; password registration disabled, Telegram broker registration enabled.
 - Auth adapter: `coreos/go-oidc/v3`; browser использует Authorization Code + PKCE, API валидирует JWT.
 - Storage: self-hosted MinIO local и на первой production-инсталляции через AWS SDK for Go v2.
 - Editor: Monaco.
@@ -205,6 +207,7 @@ make release-check
 ```
 
 Host ports: frontend `3100`, API debug/health `127.0.0.1:5200`, Keycloak/issuer `127.0.0.1:18081`. PostgreSQL и MinIO доступны только внутри Compose network. Local demo credentials находятся только в `.env.example`; production override отключает их создание.
+Local Telegram OIDC включается только при заполненной паре `TELEGRAM_OIDC_CLIENT_ID/TELEGRAM_OIDC_CLIENT_SECRET`; production требует её и не стартует API при ошибке provisioning.
 В production только Caddy публикует `80/443`; frontend, API, Keycloak, PostgreSQL, MinIO и Judge0 остаются internal-only.
 
 ## Testing and verification
@@ -244,7 +247,7 @@ npm run test:e2e
 ## Scope discipline
 
 - Не наполняй курс реальной теорией и задачами без отдельного запроса; для разработки используй только минимальные demo fixtures из `MVP.md`.
-- Не реализуй self-registration, payments, public pages, AI mentor, final exam, certificates, notifications или mobile app как «подготовку на будущее».
+- Не добавляй email/password registration, другие social providers, payments, public pages, AI mentor, final exam, certificates, notifications или mobile app как «подготовку на будущее».
 - Не публикуй source code платформы в Project Library.
 - Сохраняй unrelated user changes и не расширяй задачу на Trenero или учебные материалы.
 - Production deploy выполняй только по прямому запросу пользователя.

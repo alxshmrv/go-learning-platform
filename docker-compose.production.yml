@@ -114,6 +114,17 @@ services:
         condition: service_healthy
     restart: "no"
 
+  platform-keycloak-telegram-config:
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?KEYCLOAK_ADMIN_USERNAME is required}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required}
+      TELEGRAM_OIDC_CLIENT_ID: ${TELEGRAM_OIDC_CLIENT_ID:?TELEGRAM_OIDC_CLIENT_ID is required}
+      TELEGRAM_OIDC_CLIENT_SECRET: ${TELEGRAM_OIDC_CLIENT_SECRET:?TELEGRAM_OIDC_CLIENT_SECRET is required}
+      TELEGRAM_OIDC_REQUIRED: "true"
+    depends_on:
+      platform-keycloak-production-config:
+        condition: service_completed_successfully
+
   platform-minio:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required}
@@ -200,6 +211,8 @@ services:
       platform-migrator:
         condition: service_completed_successfully
       platform-keycloak-production-config:
+        condition: service_completed_successfully
+      platform-keycloak-telegram-config:
         condition: service_completed_successfully
       platform-keycloak-bootstrap:
         condition: service_completed_successfully

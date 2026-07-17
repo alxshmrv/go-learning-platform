@@ -33,6 +33,11 @@ services:
     environment:
       PLATFORM_PUBLIC_URL: https://platform.localhost:14443
 
+  platform-keycloak-telegram-config:
+    environment:
+      TELEGRAM_OIDC_CLIENT_ID: "123456789"
+      TELEGRAM_OIDC_CLIENT_SECRET: rehearsal-telegram-oidc-secret
+
   platform-rehearsal-ca-export:
     image: caddy:2.11.4-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
     entrypoint: ["/bin/sh", "-ec"]
@@ -58,6 +63,8 @@ services:
       platform-migrator:
         condition: service_completed_successfully
       platform-keycloak-production-config:
+        condition: service_completed_successfully
+      platform-keycloak-telegram-config:
         condition: service_completed_successfully
       platform-keycloak-bootstrap:
         condition: service_completed_successfully

@@ -11,7 +11,7 @@
 1. Быстро получить надёжную закрытую платформу для первых пользователей.
 2. Не связывать учебный контент с исходным кодом frontend/backend.
 3. Изолировать исполнение недоверенного Go-кода от бизнес-приложения.
-4. Сохранить возможность публичной регистрации и монетизации позднее.
+4. Поддержать самостоятельный Telegram-вход и сохранить возможность монетизации позднее.
 5. Повторить сильные инженерные практики Trenero без переноса его текущей сложности.
 
 ### Операционные принципы
@@ -63,6 +63,7 @@
 ```mermaid
 flowchart LR
     User[Browser] --> Frontend[Vue SPA]
+    Telegram[Telegram OIDC] --> Keycloak[Keycloak]
     Frontend -->|OIDC PKCE| Keycloak[Keycloak]
     Frontend -->|JWT + REST| Api[Go API]
     Api --> Postgres[(PostgreSQL)]
@@ -128,8 +129,8 @@ Tests располагаются рядом с кодом как `_test.go`; о�
 
 | Модуль       | Ответственность                                                    |
 | ------------ | ------------------------------------------------------------------ |
-| `auth`       | Request identity, проверка ролей и authorization decisions         |
-| `profile`    | Локальный профиль, аватар, настройка C#; связь с Keycloak `sub`    |
+| `auth`       | Request identity, проверка ролей и обязательный PlatformUser boundary |
+| `profile`    | Локальный профиль, аватар, настройка C#; связь с `platform_users`  |
 | `learning`   | Курс, разделы, модули, уроки, блоки, версии, публикация            |
 | `practice`   | Задания, starter files, проверки, решения, submissions             |
 | `progress`   | Version-safe completion, course read model, activity, streak, dashboard |
@@ -166,11 +167,15 @@ Feature packages взаимодействуют прямыми вызовами 
 - SQL migrations хранятся в `backend/db/migrations` и применяются командой `cmd/migrate` как одноразовым init-container до старта API.
 - Решение о transaction boundary принадлежит use case, а begin/commit/rollback реализует PostgreSQL adapter через узкий consumer-owned contract. Внутри adapter используется `sqlc.WithTx` или эквивалентный explicit wrapper; бизнес-код не импортирует `pgx`/`sqlcgen` и не прячет случайные транзакции в repository magic.
 - Каждая migration проверяется на пустой базе и на обновлении предыдущей schema version. Down migration пишется только там, где rollback безопасен и честен; destructive rollback не имитируется.
+- `platform_users` — обязательный business identity registry. Authentication middleware делает idempotent
+  `INSERT ... ON CONFLICT DO NOTHING` после issuer/audience/signature/role validation и до product handler;
+  ошибка PostgreSQL останавливает запрос. Migration backfill собирает прежние `subject/user_sub` до добавления FK.
 - Profile provisioning выполняет `INSERT ... ON CONFLICT DO NOTHING` только после подтверждённого not found; обычный `GET` не выполняет write и не создаёт лишнюю row version.
 
 ### Основные сущности
 
 ```text
+PlatformUser
 UserProfile
 Course
 Section
@@ -508,10 +513,11 @@ Judge0 может иметь собственные PostgreSQL/Redis как вн
 - Keycloak разворачивается в составе проекта.
 - Realm export хранится в Git без секретов.
 - Роли: `student`, `admin`.
-- Self-registration выключена.
+- Публичная email/password registration form выключена; самостоятельный первый вход идёт через Telegram identity broker.
 - SPA client использует Authorization Code Flow + PKCE S256.
 - API валидирует issuer, audience и подпись JWT.
-- Local profile создаётся идемпотентно при первом успешном входе или административном provisioning.
+- Первый broker login создаёт Keycloak user только с hardcoded ролью `student`; `admin` через Telegram не выдаётся.
+- Первый валидный authenticated API request идемпотентно создаёт `platform_users`, а локальный профиль создаётся отдельно при первом чтении профиля.
 
 Реализованный realm называется `platform`. Public SPA client `platform-web` требует PKCE S256 и добавляет access-token audience `platform-api`; bearer-only client `platform-api` задаёт ожидаемую аудиторию API. Local issuer — `http://keycloak.localhost:18081/realms/platform`: это имя одинаково разрешается браузером в loopback и контейнерами через network alias, поэтому issuer не расходится между browser и API validation.
 
@@ -530,11 +536,18 @@ Realm export не содержит пользователей или credentials
 уже существующий realm в PostgreSQL. Browser router создаётся только после обработки OIDC callback, чтобы Vue
 history не возвращал удалённый authorization code в URL.
 
+Telegram подключён как standard OIDC identity provider `https://oauth.telegram.org`, без custom Keycloak plugin
+или отдельного auth service. Provisioning включает Authorization Code + PKCE S256, JWKS signature validation,
+выключенный UserInfo request и scopes только `openid profile`; `email`, `phone` и `telegram:bot_access` не
+запрашиваются. BotFather client ID/secret передаются только через environment, а production startup fail-closed
+проверяет их наличие. Login page показывает `Войти через Telegram`; generic password form остаётся для admin.
+
 ### Разделение данных
 
 - Keycloak хранит credentials и identity lifecycle.
-- Platform database хранит отображаемое имя, avatar key, настройку C# и учебные данные.
-- Ключ связи — неизменяемый Keycloak `sub`, а не email.
+- Platform database хранит обязательную `platform_users` row, отображаемое имя, avatar key, настройку C# и учебные данные.
+- Ключ связи — неизменяемый Keycloak `sub`, а не email; profile/practice/progress/activity/community rows защищены FK на `platform_users`.
+- API не читает Keycloak database: business user создаётся после проверки JWT на первом API request.
 
 ## 8. Content security
 
@@ -692,6 +705,7 @@ dependency-aware graph:
 ```text
 platform-postgres → platform-postgres-bootstrap → platform-migrator → platform-content-seed (local only)
 platform-postgres-bootstrap → platform-keycloak → platform-keycloak-bootstrap (local only)
+platform-keycloak + optional local credentials → platform-keycloak-telegram-config
 platform-minio → platform-minio-bootstrap
 platform-judge0-postgres + platform-judge0-redis → platform-judge0-server → platform-judge0-workers
 completed one-shots + healthy Judge0 worker → platform-api → platform-frontend
@@ -708,6 +722,7 @@ platform-content-seed
 platform-postgres
 platform-keycloak
 platform-keycloak-bootstrap
+platform-keycloak-telegram-config
 platform-minio
 platform-minio-bootstrap
 platform-judge0-postgres
@@ -743,10 +758,10 @@ Playwright использует отдельный disposable Compose project: f
 
 - `docker-compose.yml` описывает полный текущий application/Runner graph с healthchecks и `service_completed_successfully` для one-shot migration/bootstrap/seed jobs.
 - PostgreSQL хранит business и Keycloak в отдельных databases/roles; bootstrap, migration owner и API runtime разделены, а runtime не может подключиться к identity database. MinIO bucket private и создаётся one-shot job.
-- API стартует только после migrator, local content seed, local identity bootstrap, bucket bootstrap и зарегистрированного Judge0 worker; readiness повторно проверяет PostgreSQL, object storage и code runner. Judge0 health endpoint остаётся read-only: он исключает только регистрации с просроченным Resque heartbeat и не запускает worker PID pruning из отдельного server container.
+- API стартует только после migrator, local content seed, local identity bootstrap, Telegram OIDC provisioning job, bucket bootstrap и зарегистрированного Judge0 worker; readiness повторно проверяет PostgreSQL, object storage и code runner. Judge0 health endpoint остаётся read-only: он исключает только регистрации с просроченным Resque heartbeat и не запускает worker PID pruning из отдельного server container.
 - `docker-compose.production.yml` требует явные secrets/domains, добавляет Caddy как единственную public edge на
   `80/443`, оставляет frontend/API/Keycloak/PostgreSQL/MinIO/Judge0 internal-only, отключает demo bootstrap,
-  использует optimized Keycloak и добавляет hardening/resource limits.
+  использует optimized Keycloak, требует BotFather OIDC credentials, fail-closed настраивает Telegram provider и добавляет hardening/resource limits.
 - Public frontend/Keycloak hostnames являются network aliases Caddy внутри production Compose. Поэтому API
   получает discovery/JWKS через тот же HTTPS issuer без зависимости от VPS hairpin NAT или внешнего DNS route.
 - `docker-compose.e2e.yml` меняет test-facing ports/issuer, content seed на deterministic reset и только для emulated ARM-host E2E повышает host-controlled compiler allowance до `60 CPU s / 90 wall s`; student runtime и base/production compiler limits не меняются. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; в ручном `Release readiness` он сначала отдельно строит images с полным diagnostic log, после чего Playwright поднимает только уже собранный graph через `--no-build`. Playwright запрещает reuse существующего server, сбрасывает PostgreSQL content и MinIO lesson-image/project-snapshot prefixes перед каждым test и удаляет containers/network/volumes через graceful shutdown.

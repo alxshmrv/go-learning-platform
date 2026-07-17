@@ -85,6 +85,7 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 	}
 
 	repository := postgres.NewProfileRepository(dbsql.New(pool))
+	users := postgres.NewUserRepository(dbsql.New(pool))
 	profiles := profile.NewService(repository, objects, func(ctx context.Context, err error) {
 		logger.WarnContext(ctx, "avatar cleanup failed",
 			"request_id", httpapi.RequestID(ctx),
@@ -137,7 +138,7 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewHandler(logger, httpapi.Dependencies{
-			Verifier: verifier, Profiles: profiles, Learning: learningService, Practice: practiceService,
+			Verifier: verifier, Users: users, Profiles: profiles, Learning: learningService, Practice: practiceService,
 			Progress:            progressService,
 			Community:           communityService,
 			Projects:            projectService,
