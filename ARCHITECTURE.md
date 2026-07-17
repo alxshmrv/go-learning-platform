@@ -736,7 +736,7 @@ Playwright использует отдельный disposable Compose project: f
   использует optimized Keycloak и добавляет hardening/resource limits.
 - Public frontend/Keycloak hostnames являются network aliases Caddy внутри production Compose. Поэтому API
   получает discovery/JWKS через тот же HTTPS issuer без зависимости от VPS hairpin NAT или внешнего DNS route.
-- `docker-compose.e2e.yml` меняет test-facing ports/issuer, content seed на deterministic reset и только для emulated ARM-host E2E повышает host-controlled compiler allowance до `60 CPU s / 90 wall s`; student runtime и base/production compiler limits не меняются. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; Playwright запрещает reuse существующего server, сбрасывает PostgreSQL content и MinIO lesson-image/project-snapshot prefixes перед каждым test и удаляет containers/network/volumes через graceful shutdown.
+- `docker-compose.e2e.yml` меняет test-facing ports/issuer, content seed на deterministic reset и только для emulated ARM-host E2E повышает host-controlled compiler allowance до `60 CPU s / 90 wall s`; student runtime и base/production compiler limits не меняются. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; в CI он сначала отдельно строит images с полным diagnostic log, после чего Playwright поднимает только уже собранный graph через `--no-build`. Playwright запрещает reuse существующего server, сбрасывает PostgreSQL content и MinIO lesson-image/project-snapshot prefixes перед каждым test и удаляет containers/network/volumes через graceful shutdown.
 - Frontend Docker build формирует `connect-src` CSP из того же `VITE_OIDC_URL`, что использует `keycloak-js`, поэтому смена E2E/production issuer не оставляет token endpoint заблокированным старым origin.
 - Realm export намеренно содержит только local redirect URIs. Production one-shot provisioning устанавливает
   exact HTTPS redirect URI/web origin выбранного frontend domain и проверяет отсутствие localhost; wildcard для
@@ -853,7 +853,7 @@ Single VPS — один failure domain, а не HA topology. Потеря host �
 - `go vet ./...`;
 - `go tool staticcheck ./...`;
 - `go tool govulncheck ./...`;
-- frontend install, lint, Vitest с diagnostic coverage, type-check/build и Playwright PKCE/profile/role/content publish/desktop/axe/visual checks на disposable E2E graph; coverage, browser reports и failure logs сохраняются как CI artifacts;
+- frontend install, lint, Vitest с diagnostic coverage, type-check/build, отдельная observable Docker build phase и Playwright PKCE/profile/role/content publish/desktop/axe/visual checks на prebuilt disposable E2E graph; coverage, browser reports и failure logs сохраняются как CI artifacts;
 - full Compose Dockerfile build и base/E2E/production/rehearsal config validation;
 - `npm audit --audit-level=high`;
 - production-like TLS/Keycloak/MinIO smoke, encrypted backup, volume destruction, restore и migration rehearsal;

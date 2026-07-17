@@ -60,6 +60,7 @@ migration-status:
 	docker compose run --rm platform-migrator /usr/local/bin/migrate status
 
 compose-config:
+	./scripts/test-e2e-stack.sh
 	docker compose config --quiet
 	docker compose -f docker-compose.yml -f docker-compose.e2e.yml config --quiet
 	PRODUCTION_ENV_FILE=.env.production.example ./scripts/validate-production-config.sh

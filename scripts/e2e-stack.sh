@@ -26,10 +26,17 @@ finish() {
 }
 
 case "${1:-}" in
+  build)
+    compose build
+    ;;
   up)
     cleanup
     trap finish EXIT INT TERM
-    compose up --build
+    if [ "${E2E_SKIP_BUILD:-}" = "1" ]; then
+      compose up --no-build
+    else
+      compose up --build
+    fi
     ;;
   reset-content)
     compose run --rm --no-deps platform-minio-bootstrap \
@@ -43,7 +50,7 @@ case "${1:-}" in
     cleanup
     ;;
   *)
-    echo "usage: $0 {up|reset-content|logs|cleanup}" >&2
+    echo "usage: $0 {build|up|reset-content|logs|cleanup}" >&2
     exit 2
     ;;
 esac

@@ -77,5 +77,8 @@ bash -n \
   "${repo_root}/scripts/release-rehearsal.sh" \
   "${repo_root}/infrastructure/keycloak/configure-production.sh"
 sh -n "${repo_root}/infrastructure/minio/bootstrap-production.sh"
+sh -n \
+  "${repo_root}/scripts/e2e-stack.sh" \
+  "${repo_root}/scripts/test-e2e-stack.sh"
 
 echo "production configuration contract passed"

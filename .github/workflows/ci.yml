@@ -55,7 +55,18 @@ jobs:
       - run: npm run build
       - run: npm audit --audit-level=high
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - name: Verify E2E stack lifecycle contract
+        run: ./scripts/test-e2e-stack.sh
+        working-directory: .
+      - name: Build E2E images with diagnostic output
+        run: ./scripts/e2e-stack.sh build
+        working-directory: .
+        env:
+          BUILDKIT_PROGRESS: plain
+      - name: Run isolated Playwright E2E
+        run: npm run test:e2e
+        env:
+          E2E_SKIP_BUILD: "1"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
