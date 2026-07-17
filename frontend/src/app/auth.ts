@@ -55,8 +55,21 @@ export function createAuthClient(): AuthClient {
     await keycloak.login({ redirectUri: window.location.href })
   }
 
+  async function refreshAccessToken() {
+    await keycloak.updateToken(30)
+    synchronize()
+  }
+
   async function initialize() {
     try {
+      keycloak.onAuthRefreshSuccess = synchronize
+      keycloak.onAuthLogout = synchronize
+      keycloak.onTokenExpired = () => {
+        // A transient identity-provider outage must not discard a still-valid
+        // browser session. The next authenticated request retries the refresh;
+        // keycloak-js itself clears the session and starts login on invalid_grant.
+        void refreshAccessToken().catch(() => {})
+      }
       const authenticated = await keycloak.init({
         onLoad: 'login-required',
         pkceMethod: 'S256',
@@ -67,11 +80,6 @@ export function createAuthClient(): AuthClient {
         return
       }
       synchronize()
-      keycloak.onAuthRefreshSuccess = synchronize
-      keycloak.onAuthLogout = synchronize
-      keycloak.onTokenExpired = () => {
-        void keycloak.updateToken(30).then(synchronize).catch(login)
-      }
       state.ready = true
     } catch (error) {
       state.error = error instanceof Error ? error.message : 'Не удалось открыть защищённую сессию.'
@@ -84,8 +92,7 @@ export function createAuthClient(): AuthClient {
       await login()
       throw new Error('Authentication redirect started')
     }
-    await keycloak.updateToken(30)
-    synchronize()
+    await refreshAccessToken()
     if (!keycloak.token) {
       throw new Error('Access token is unavailable')
     }

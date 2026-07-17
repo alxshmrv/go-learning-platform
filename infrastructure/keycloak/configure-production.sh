@@ -4,6 +4,8 @@ set -euo pipefail
 kcadm=/opt/keycloak/bin/kcadm.sh
 server="${KEYCLOAK_INTERNAL_URL:-http://platform-keycloak:18081}"
 origin="${PLATFORM_PUBLIC_URL%/}"
+# shellcheck source=session-policy.sh
+source /opt/keycloak/bootstrap/session-policy.sh
 
 if [[ ! "${origin}" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
   echo "PLATFORM_PUBLIC_URL must be an HTTPS origin without path, query or fragment" >&2
@@ -15,6 +17,8 @@ fi
   --realm master \
   --user "${KC_BOOTSTRAP_ADMIN_USERNAME}" \
   --password "${KC_BOOTSTRAP_ADMIN_PASSWORD}"
+
+apply_platform_session_policy "${kcadm}"
 
 client_id=$("${kcadm}" get clients -r platform -q clientId=platform-web \
   --fields id --format csv --noquotes | tail -n 1)

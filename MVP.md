@@ -225,7 +225,10 @@ Demo content загружается отдельным local seed/test fixture �
 - Student/admin layouts.
 - Nintendo 2001 chrome design tokens и базовые beveled components.
 
-**Статус: Complete.** Browser выполняет Authorization Code + PKCE S256; API независимо валидирует JWT и роли. Login/logout, student/admin guards, persisted UserProfile, private avatar, wide PC shell, tokens и beveled components проверены unit/integration/E2E tests.
+**Статус: Complete.** Browser выполняет Authorization Code + PKCE S256, держит tokens только в памяти, обновляет
+5-минутный access token внутри 30-дневной rotating refresh session; API независимо валидирует JWT и роли.
+Login/logout/refresh, student/admin guards, persisted UserProfile, private avatar, wide PC shell, tokens и beveled
+components проверены unit/integration/E2E tests.
 
 ### Этап 2A. Content spine
 

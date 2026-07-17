@@ -36,7 +36,8 @@ Demo lesson и две demo-задачи остаются заменяемыми 
 
 - Vue 3 + TypeScript + Vite + Tailwind CSS SPA; server state хранится в TanStack Query.
 - Весь application UI открывается только после Keycloak login; public landing отсутствует.
-- `keycloak-js` использует Authorization Code Flow + PKCE S256, обновляет access token и выполняет logout через IdP.
+- `keycloak-js` использует Authorization Code Flow + PKCE S256, хранит tokens только в памяти, заранее обновляет
+  5-минутный access token внутри 30-дневной session, принимает rotated refresh token и выполняет logout через IdP.
 - Router создаётся после обработки OIDC callback, поэтому authorization code не остаётся в URL.
 - Student не видит admin navigation и перенаправляется с `/admin`; admin route дополнительно подтверждает роль через API.
 - Реальный профиль читает и сохраняет display name и C# preference, загружает/показывает/удаляет private avatar. Несохранённый form draft не перезаписывается Query refetch или avatar mutation, а shell берёт display name из UserProfile с token claim только как начальным fallback.

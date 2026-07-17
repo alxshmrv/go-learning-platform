@@ -609,6 +609,9 @@ Playwright запускает отдельный disposable Compose project, н�
 - avatar S3 lifecycle и partial-failure behavior;
 - OIDC/JWKS contract;
 - HTTP auth/role/Problem Details;
+- auth-adapter tests фиксируют callback registration до `init()` и сохранение session при transient refresh failure;
+- PKCE Playwright contract фиксирует 5-минутный access token, 30-дневную refresh session, независимые browser tabs,
+  rotation и replay rejection;
 - PKCE/profile/admin Playwright journeys;
 - shell visual/accessibility regression;
 - graceful shutdown/cancellation.

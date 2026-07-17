@@ -11,6 +11,7 @@ COPY --from=builder /opt/keycloak/ /opt/keycloak/
 COPY realm-platform.json /opt/keycloak/data/import/realm-platform.json
 COPY --chmod=0755 bootstrap.sh /opt/keycloak/bootstrap/bootstrap.sh
 COPY --chmod=0755 configure-production.sh /opt/keycloak/bootstrap/configure-production.sh
+COPY --chmod=0644 session-policy.sh /opt/keycloak/bootstrap/session-policy.sh
 
 USER 1000
 ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]

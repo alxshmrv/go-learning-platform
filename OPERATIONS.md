@@ -44,8 +44,10 @@ PRODUCTION_ENV_FILE=.env.production make production-smoke
 ```
 
 `production-config` проверяет topology, required secrets, internal-only services, MinIO credential separation,
-Caddy config и shell syntax. Production one-shot job заменяет local Keycloak origins точным frontend HTTPS
-origin; wildcard или localhost не остаются.
+Caddy config, shell syntax и Keycloak token/session policy. Production one-shot job применяет 5-минутный access
+token, 30-дневные SSO/client limits и strict refresh-token rotation даже к уже существующему realm, затем заменяет
+local Keycloak origins точным frontend HTTPS origin; wildcard или localhost не остаются. Уже истёкшую сессию
+продлить невозможно: после обновления такой пользователь входит заново один раз.
 
 Перед каждым release:
 

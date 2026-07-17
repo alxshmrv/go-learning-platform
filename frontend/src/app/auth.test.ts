@@ -88,6 +88,22 @@ describe('auth client', () => {
     expect(auth.state.ready).toBe(false)
   })
 
+  it('installs refresh callbacks before initialization so the adapter can arm token expiry', async () => {
+    keycloak.authenticated = true
+    keycloak.token = 'access-token'
+    keycloak.init.mockImplementation(async () => {
+      expect(keycloak.onAuthRefreshSuccess).toEqual(expect.any(Function))
+      expect(keycloak.onAuthLogout).toEqual(expect.any(Function))
+      expect(keycloak.onTokenExpired).toEqual(expect.any(Function))
+      return true
+    })
+
+    const auth = createAuthClient()
+    await auth.initialize()
+
+    expect(auth.state.ready).toBe(true)
+  })
+
   it('surfaces initialization errors instead of exposing the application shell', async () => {
     keycloak.init.mockRejectedValue(new Error('issuer unavailable'))
 
@@ -121,17 +137,18 @@ describe('auth client', () => {
     expect(keycloak.updateToken).not.toHaveBeenCalled()
   })
 
-  it('redirects to login when an expired token cannot be refreshed', async () => {
+  it('keeps the browser session in place when an automatic refresh fails transiently', async () => {
     keycloak.authenticated = true
     keycloak.init.mockResolvedValue(true)
-    keycloak.updateToken.mockRejectedValue(new Error('refresh expired'))
-    keycloak.login.mockResolvedValue(undefined)
+    keycloak.updateToken.mockRejectedValue(new Error('issuer temporarily unavailable'))
 
     const auth = createAuthClient()
     await auth.initialize()
     keycloak.onTokenExpired?.()
 
-    await vi.waitFor(() => expect(keycloak.login).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(keycloak.updateToken).toHaveBeenCalledWith(30))
+    expect(keycloak.login).not.toHaveBeenCalled()
+    expect(auth.state.authenticated).toBe(true)
   })
 
   it('does not return an empty token after a successful refresh call', async () => {

@@ -13,6 +13,8 @@ require_variables \
   MINIO_ROOT_USER MINIO_ROOT_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY S3_BUCKET \
   BACKUP_AGE_RECIPIENT BACKUP_OUTPUT_DIR
 
+"${repo_root}/scripts/test-keycloak-session-policy.sh"
+
 config_file=$(mktemp "${TMPDIR:-/tmp}/platform-production-config.XXXXXX")
 cleanup() {
   rm -f "${config_file}"
@@ -77,6 +79,9 @@ bash -n \
   "${repo_root}/scripts/release-rehearsal.sh" \
   "${repo_root}/scripts/prepare-ci-docker-host.sh" \
   "${repo_root}/scripts/test-prepare-ci-docker-host.sh" \
+  "${repo_root}/scripts/test-keycloak-session-policy.sh" \
+  "${repo_root}/infrastructure/keycloak/bootstrap.sh" \
+  "${repo_root}/infrastructure/keycloak/session-policy.sh" \
   "${repo_root}/infrastructure/keycloak/configure-production.sh"
 sh -n "${repo_root}/infrastructure/minio/bootstrap-production.sh"
 sh -n \

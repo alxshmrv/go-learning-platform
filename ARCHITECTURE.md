@@ -515,7 +515,20 @@ Judge0 может иметь собственные PostgreSQL/Redis как вн
 
 Реализованный realm называется `platform`. Public SPA client `platform-web` требует PKCE S256 и добавляет access-token audience `platform-api`; bearer-only client `platform-api` задаёт ожидаемую аудиторию API. Local issuer — `http://keycloak.localhost:18081/realms/platform`: это имя одинаково разрешается браузером в loopback и контейнерами через network alias, поэтому issuer не расходится между browser и API validation.
 
-Realm export не содержит пользователей или credentials. Local-only one-shot bootstrap идемпотентно создаёт `student` и `admin` из env после readiness Keycloak; production override отключает этот bootstrap. Browser router создаётся только после обработки OIDC callback, чтобы Vue history не возвращал удалённый authorization code в URL.
+Access token живёт 5 минут. Связанные SSO/client sessions имеют idle и absolute max по 30 дней; browser получает
+новый access token через refresh flow, а после 30 дней требуется новый вход. Refresh token rotation обязательна:
+использованный token немедленно отзывается (`max reuse = 0`). `keycloak-js` держит access/refresh tokens только в
+памяти, запрашивает свежий access token перед API call и не пишет tokens в Web Storage. Его refresh/logout/expiry
+callbacks регистрируются до `init()`, чтобы adapter действительно поставил expiry timer; временная network error
+не очищает ещё валидную сессию, а следующий authenticated request повторяет refresh. Invalid refresh grant очищает
+adapter state и возвращает пользователя в Keycloak. `Remember me` создаёт persistent IdP cookie для browser restart;
+без него server-side 30-дневный лимит не отменяет session-cookie lifecycle самого браузера.
+
+Realm export не содержит пользователей или credentials. Local-only one-shot bootstrap идемпотентно применяет
+общую token/session policy и создаёт `student`/`admin` из env после readiness Keycloak; production one-shot применяет
+ту же policy перед настройкой exact HTTPS origin. Это нужно не только fresh install: `--import-realm` не обновляет
+уже существующий realm в PostgreSQL. Browser router создаётся только после обработки OIDC callback, чтобы Vue
+history не возвращал удалённый authorization code в URL.
 
 ### Разделение данных
 

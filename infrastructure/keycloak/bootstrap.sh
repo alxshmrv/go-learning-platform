@@ -3,12 +3,16 @@ set -euo pipefail
 
 kcadm=/opt/keycloak/bin/kcadm.sh
 server="${KEYCLOAK_INTERNAL_URL:-http://platform-keycloak:18081}"
+# shellcheck source=session-policy.sh
+source /opt/keycloak/bootstrap/session-policy.sh
 
 "${kcadm}" config credentials \
   --server "${server}" \
   --realm master \
   --user "${KC_BOOTSTRAP_ADMIN_USERNAME}" \
   --password "${KC_BOOTSTRAP_ADMIN_PASSWORD}"
+
+apply_platform_session_policy "${kcadm}"
 
 ensure_user() {
   local username="$1"

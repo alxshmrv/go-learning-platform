@@ -9,6 +9,8 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const execFileAsync = promisify(execFile)
 const frontendURL = 'http://localhost:13100'
 const apiURL = 'http://127.0.0.1:15200'
+const tokenURL = 'http://keycloak.localhost:18082/realms/platform/protocol/openid-connect/token'
+const thirtyDaysSeconds = 30 * 24 * 60 * 60
 
 function crc32(input: Buffer) {
   let crc = 0xffffffff
@@ -139,6 +141,71 @@ test('student authenticates through PKCE and sees the approved chrome surface', 
     animations: 'disabled',
     stylePath: screenshotStyle,
   })
+})
+
+test('PKCE keeps access tokens short and rotates a thirty-day refresh session', async ({ page }) => {
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/realms\/platform\/protocol\/openid-connect\/auth/)
+  await page.getByLabel('Username or email').fill(student.username)
+  await page.getByLabel('Password', { exact: true }).fill(student.password)
+  await page.getByLabel('Remember me').check()
+
+  const initialResponsePromise = page.waitForResponse((response) =>
+    response.url() === tokenURL && response.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: 'Sign In' }).click()
+  const initialResponse = await initialResponsePromise
+  const initial = await initialResponse.json() as {
+    expires_in: number
+    refresh_expires_in: number
+    refresh_token: string
+  }
+
+  expect(initial.expires_in).toBe(300)
+  expect(initial.refresh_expires_in).toBeGreaterThanOrEqual(thirtyDaysSeconds - 5)
+  expect(initial.refresh_expires_in).toBeLessThanOrEqual(thirtyDaysSeconds + 120)
+
+  const secondPage = await page.context().newPage()
+  const secondResponsePromise = secondPage.waitForResponse((response) =>
+    response.url() === tokenURL && response.request().method() === 'POST',
+  )
+  await secondPage.goto('/')
+  const second = await (await secondResponsePromise).json() as { refresh_token: string }
+  expect(second.refresh_token).not.toBe(initial.refresh_token)
+
+  const refreshedResponse = await page.request.post(tokenURL, {
+    form: {
+      grant_type: 'refresh_token',
+      client_id: 'platform-web',
+      refresh_token: initial.refresh_token,
+    },
+  })
+  expect(refreshedResponse.status()).toBe(200)
+  const refreshed = await refreshedResponse.json() as {
+    refresh_expires_in: number
+    refresh_token: string
+  }
+  expect(refreshed.refresh_token).not.toBe(initial.refresh_token)
+  expect(refreshed.refresh_expires_in).toBeGreaterThanOrEqual(thirtyDaysSeconds - 10)
+
+  const secondRefreshedResponse = await page.request.post(tokenURL, {
+    form: {
+      grant_type: 'refresh_token',
+      client_id: 'platform-web',
+      refresh_token: second.refresh_token,
+    },
+  })
+  expect(secondRefreshedResponse.status()).toBe(200)
+
+  const replayResponse = await page.request.post(tokenURL, {
+    form: {
+      grant_type: 'refresh_token',
+      client_id: 'platform-web',
+      refresh_token: initial.refresh_token,
+    },
+  })
+  expect(replayResponse.status()).toBe(400)
+  await secondPage.close()
 })
 
 test('desktop shell fills a wide viewport with minimal outer gutters', async ({ page }) => {
