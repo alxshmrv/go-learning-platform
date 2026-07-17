@@ -34,7 +34,7 @@
 - `docker-compose.production.yml` — Caddy/TLS edge, exact production Keycloak origins, self-hosted private MinIO с отдельным application user, required secrets, disabled demo bootstrap и service hardening;
 - `docker-compose.rehearsal.yml` + production scripts — disposable local TLS, encrypted backup/restore, external smoke и destructive production-like release rehearsal;
 - `docker-compose.e2e.yml` + `scripts/e2e-stack.sh` — disposable Playwright project с отдельными ports/volumes и deterministic content/project-object reset, без reuse developer database;
-- `.github/workflows/ci.yml` — backend/frontend diagnostic coverage, unit/race/static/security/fuzz, sqlc clean-diff, PostgreSQL/MinIO integration, isolated PKCE E2E, container gates и full production-like rehearsal;
+- `.github/workflows/ci.yml` — bounded push/PR backend/frontend/config gates; `.github/workflows/release-readiness.yml` — ручной isolated PKCE/Judge0 E2E и full production-like rehearsal перед release;
 - Judge0 обслуживает student Run/Test через backend-only adapter с Go 1.26.5, fixed runtime/compiler budgets, network off, user/direct-peer rate limits, cancellation и disposable resource/security matrix. Hidden checks и unrevealed solutions не возвращаются в browser; imported projects никогда не проходят через Runner.
 
 Identity/profile, shell, Content platform, Practice, Progress, Community, Project Library и Production readiness

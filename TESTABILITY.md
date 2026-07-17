@@ -444,8 +444,8 @@ E2E проверяет только critical cross-boundary journey, котор�
 
 ### 8.4 Flake diagnostics
 
-- Retry помогает собрать trace, но не делает flaky test исправным.
-- На CI сохранять trace на первой retry и достаточные failure artifacts.
+- Browser acceptance suite не делает автоматические retries: первый failure остаётся видимым доказательством.
+- На failure сохранять trace, screenshot diff, browser report и Compose logs; ручной rerun не заменяет разбор причины.
 - После flaky failure локализовать shared state, race, readiness или неверное ожидание; не увеличивать timeout без доказательства.
 - Quarantine допускается только временно с issue/owner и не может скрывать critical acceptance scenario.
 
@@ -593,7 +593,9 @@ npm run build
 npm run test:e2e
 ```
 
-После `go fmt ./...` и `go tool sqlc generate` repository diff должен содержать только осознанные изменения. Integration и E2E tests обязаны ждать readiness condition, а не фиксированное время. Playwright запускает отдельный disposable Compose project, не переиспользует developer server/database, сбрасывает content fixture перед каждым test и удаляет test volumes после suite. В CI cold image build выполняется отдельным шагом с полным BuildKit log, а Playwright запускает prebuilt graph через `--no-build`, чтобы provisioning failure не маскировался под browser readiness failure. Pixel-perfect baselines разделены по browser host platform (`darwin`/`linux`), потому что font rasterization и метрики системного Arial-совместимого шрифта различаются; это сохраняет нулевой pixel tolerance внутри каждой платформы вместо ослабления visual gate. Docker jobs на ephemeral GitHub-hosted runner сначала освобождают неиспользуемые preinstalled SDK и проверяют достаточный disk budget для pinned Judge0 image; cleanup защищён явным CI guard и не запускается на developer/production hosts. После build intermediate cache удаляется, но итоговые images и acceptance evidence сохраняются. CI сохраняет backend/frontend coverage, Playwright report/test-results и E2E Compose logs при failure, чтобы retry не скрывал первичную причину.
+После `go fmt ./...` и `go tool sqlc generate` repository diff должен содержать только осознанные изменения. Integration и E2E tests обязаны ждать readiness condition, а не фиксированное время. Обычный push/PR запускает bounded backend/frontend проверки и Compose/config contracts; он не строит 15-ГБ Judge0 image и не выполняет destructive rehearsal. Полный browser/Runner/production-like gate находится в ручном GitHub Actions workflow `Release readiness` и обязателен перед release либо после изменений E2E, Judge0 или production topology.
+
+Playwright запускает отдельный disposable Compose project, не переиспользует developer server/database, сбрасывает content fixture перед каждым test и удаляет test volumes после suite. В `Release readiness` cold image build выполняется отдельным шагом с полным BuildKit log, а Playwright запускает prebuilt graph через `--no-build`, чтобы provisioning failure не маскировался под browser readiness failure. Pixel-perfect baselines разделены по browser host platform (`darwin`/`linux`); screenshot stylesheet скрывает только volatile data и платформенно-зависимые Monaco glyph layers, тогда как editor chrome/layout остаётся строгим, а source/edit/Run/Test проверяются functional assertions. Автоматических Playwright retries нет. Ephemeral GitHub-hosted runner сначала освобождает неиспользуемые preinstalled SDK и проверяет достаточный disk budget; cleanup защищён явным CI guard. Release workflow сохраняет browser report/test-results, trace и Compose/rehearsal logs при failure.
 
 ## 14. Stage-specific обязательства
 

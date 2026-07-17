@@ -160,6 +160,7 @@ test('course and lazy Monaco practice surfaces run the Judge0 stdout spike', asy
   await expect(page).toHaveScreenshot('course-progress.png', {
     fullPage: true,
     animations: 'disabled',
+    stylePath: screenshotStyle,
   })
 
   await page.getByRole('link', { name: 'Go Backend — на главную' }).click()
@@ -177,6 +178,7 @@ test('course and lazy Monaco practice surfaces run the Judge0 stdout spike', asy
   await expect(page).toHaveScreenshot('practice.png', {
     fullPage: true,
     animations: 'disabled',
+    stylePath: screenshotStyle,
   })
 })
 
@@ -867,8 +869,7 @@ test('admin publishes a preview and the student reads only the published lesson'
     await expect(studentPage.locator('.lesson-block--comparison')).toHaveAttribute('open', '')
     await expectNoAccessibilityViolations(studentPage)
 
-    await expect(studentPage).toHaveScreenshot('lesson.png', {
-      fullPage: true,
+    await expect(studentPage.locator('body')).toHaveScreenshot('lesson.png', {
       animations: 'disabled',
       stylePath: screenshotStyle,
     })

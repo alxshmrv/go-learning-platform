@@ -11,14 +11,16 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 2 : 0,
+  retries: 0,
   reporter: 'html',
   snapshotPathTemplate: `{testDir}/__screenshots__/${snapshotPlatform}/{projectName}/{testFilePath}/{arg}{ext}`,
   use: {
     baseURL: 'http://localhost:13100',
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
     colorScheme: 'light',
-    connectOptions: browserServerEndpoint ? { wsEndpoint: browserServerEndpoint } : undefined,
+    connectOptions: browserServerEndpoint
+      ? { wsEndpoint: browserServerEndpoint, exposeNetwork: '<loopback>' }
+      : undefined,
   },
   projects: [
     {

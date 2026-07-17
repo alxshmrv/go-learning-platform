@@ -54,6 +54,8 @@ make release-check
 ```
 
 Команда выполняет unit/integration/fuzz/race/security/frontend/E2E/container gates и production-like rehearsal.
+В GitHub тот же тяжёлый remote boundary запускается вручную workflow `Release readiness`; обычный push/PR выполняет
+bounded CI без cold Judge0 build и destructive rehearsal. Успешный push/PR CI не заменяет release gate.
 `make release-rehearsal` отдельно поднимает TLS topology, создаёт данные, делает backup, удаляет volumes,
 восстанавливает обе databases и MinIO, накатывает migrations и повторяет внешний smoke.
 

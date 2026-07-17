@@ -44,12 +44,6 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v6
-      - name: Reclaim ephemeral runner disk for Judge0
-        run: ./scripts/prepare-ci-docker-host.sh
-        working-directory: .
-        env:
-          CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-          CI_EPHEMERAL_RUNNER: "1"
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -60,75 +54,15 @@ jobs:
       - run: npm run test:coverage
       - run: npm run build
       - run: npm audit --audit-level=high
-      - name: Verify E2E stack lifecycle contract
-        run: ./scripts/test-e2e-stack.sh
-        working-directory: .
-      - name: Build E2E images with diagnostic output
-        run: ./scripts/e2e-stack.sh build
-        working-directory: .
-        env:
-          BUILDKIT_PROGRESS: plain
-      - name: Remove intermediate Docker build cache
-        run: docker builder prune --all --force && df -h /
-        working-directory: .
-      - run: npx playwright install --with-deps chromium
-      - name: Run isolated Playwright E2E
-        run: npm run test:e2e
-        env:
-          E2E_SKIP_BUILD: "1"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: frontend-test-evidence
-          path: |
-            frontend/coverage
-            frontend/playwright-report
-            frontend/test-results
+          name: frontend-coverage
+          path: frontend/coverage
           if-no-files-found: ignore
-      - if: always()
-        run: ./scripts/e2e-stack.sh cleanup
-        working-directory: .
 
-  containers:
+  infrastructure-contracts:
     runs-on: ubuntu-latest
-    needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v6
-      - name: Reclaim ephemeral runner disk for Judge0
-        run: ./scripts/prepare-ci-docker-host.sh
-        env:
-          CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-          CI_EPHEMERAL_RUNNER: "1"
-      - run: docker compose build
-      - run: docker compose config --quiet
-      - run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml config --quiet
-      - run: docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
-        env:
-          POSTGRES_BOOTSTRAP_PASSWORD: production-ci-postgres-bootstrap
-          POSTGRES_MIGRATOR_PASSWORD: production-ci-postgres-migrator
-          POSTGRES_APP_PASSWORD: production-ci-postgres-app
-          KEYCLOAK_DB_PASSWORD: production-ci-keycloak-db
-          KEYCLOAK_ADMIN_USERNAME: bootstrap-admin
-          KEYCLOAK_ADMIN_PASSWORD: production-ci-keycloak
-          MINIO_ROOT_USER: production-ci-minio
-          MINIO_ROOT_PASSWORD: production-ci-minio-password
-          S3_ACCESS_KEY: production-ci-minio-app
-          S3_SECRET_KEY: production-ci-minio-app-password
-          S3_BUCKET: platform-private
-          JUDGE0_POSTGRES_PASSWORD: production-ci-judge0-postgres
-          JUDGE0_REDIS_PASSWORD: production-ci-judge0-redis
-          JUDGE0_AUTH_TOKEN: production-ci-judge0-auth
-          JUDGE0_SECRET_KEY_BASE: production-ci-judge0-secret-key-base
-          PLATFORM_DOMAIN: learn.example.test
-          KEYCLOAK_DOMAIN: auth.example.test
-          ACME_EMAIL: ops@example.test
-          PLATFORM_PROXY_IP: 172.31.250.10
-      - run: PRODUCTION_ENV_FILE=.env.production.example ./scripts/validate-production-config.sh
-      - run: sudo apt-get update && sudo apt-get install --yes age
-      - run: ./scripts/release-rehearsal.sh
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-rehearsal-logs
-          path: rehearsal-compose.log
-          if-no-files-found: ignore
+      - run: make compose-config

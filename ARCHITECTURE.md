@@ -736,7 +736,7 @@ Playwright использует отдельный disposable Compose project: f
   использует optimized Keycloak и добавляет hardening/resource limits.
 - Public frontend/Keycloak hostnames являются network aliases Caddy внутри production Compose. Поэтому API
   получает discovery/JWKS через тот же HTTPS issuer без зависимости от VPS hairpin NAT или внешнего DNS route.
-- `docker-compose.e2e.yml` меняет test-facing ports/issuer, content seed на deterministic reset и только для emulated ARM-host E2E повышает host-controlled compiler allowance до `60 CPU s / 90 wall s`; student runtime и base/production compiler limits не меняются. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; в CI он сначала отдельно строит images с полным diagnostic log, после чего Playwright поднимает только уже собранный graph через `--no-build`. Playwright запрещает reuse существующего server, сбрасывает PostgreSQL content и MinIO lesson-image/project-snapshot prefixes перед каждым test и удаляет containers/network/volumes через graceful shutdown.
+- `docker-compose.e2e.yml` меняет test-facing ports/issuer, content seed на deterministic reset и только для emulated ARM-host E2E повышает host-controlled compiler allowance до `60 CPU s / 90 wall s`; student runtime и base/production compiler limits не меняются. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; в ручном `Release readiness` он сначала отдельно строит images с полным diagnostic log, после чего Playwright поднимает только уже собранный graph через `--no-build`. Playwright запрещает reuse существующего server, сбрасывает PostgreSQL content и MinIO lesson-image/project-snapshot prefixes перед каждым test и удаляет containers/network/volumes через graceful shutdown.
 - Frontend Docker build формирует `connect-src` CSP из того же `VITE_OIDC_URL`, что использует `keycloak-js`, поэтому смена E2E/production issuer не оставляет token endpoint заблокированным старым origin.
 - Realm export намеренно содержит только local redirect URIs. Production one-shot provisioning устанавливает
   exact HTTPS redirect URI/web origin выбранного frontend domain и проверяет отсутствие localhost; wildcard для
@@ -753,9 +753,9 @@ Playwright использует отдельный disposable Compose project: f
   только неиспользуемые Android/.NET/Haskell/Boost SDK из runner image, проверяют минимум 25 GiB свободного места
   и после E2E build удаляют intermediate BuildKit cache. Guard запрещает этот cleanup вне явно помеченного
   ephemeral GitHub Actions runner; production host и developer machine этим путём не затрагиваются.
-- Playwright visual baselines разделены по browser host platform (`darwin`/`linux`): системная растеризация Arial
-  отличается между macOS и Ubuntu, поэтому каждая поддерживаемая test platform сохраняет строгий pixel-perfect
-  baseline без общего cross-platform tolerance.
+- Playwright visual baselines разделены по browser host platform (`darwin`/`linux`). Screenshot stylesheet скрывает
+  volatile data и glyph layers Monaco, чья растеризация зависит от host fonts; наш editor chrome, layout и остальные
+  pixels сравниваются строго, а Monaco source/edit/Run/Test проверяются functional assertions.
 
 ### Makefile
 
@@ -851,6 +851,8 @@ Single VPS — один failure domain, а не HA topology. Потеря host �
 
 ### Текущие CI gates
 
+На каждый push/PR выполняются bounded gates:
+
 - `gofmt -l` без незаписанных форматированием Go files;
 - `sqlc generate` без незакоммиченного diff;
 - `go test -coverprofile=coverage.out ./...` с диагностическим artifact handwritten backend coverage;
@@ -860,11 +862,19 @@ Single VPS — один failure domain, а не HA topology. Потеря host �
 - `go vet ./...`;
 - `go tool staticcheck ./...`;
 - `go tool govulncheck ./...`;
-- frontend install, lint, Vitest с diagnostic coverage, type-check/build, guarded ephemeral-runner disk capacity check, отдельная observable Docker build phase и Playwright PKCE/profile/role/content publish/desktop/axe/visual checks на prebuilt disposable E2E graph; coverage, browser reports и failure logs сохраняются как CI artifacts;
-- full Compose Dockerfile build и base/E2E/production/rehearsal config validation;
-- `npm audit --audit-level=high`;
-- production-like TLS/Keycloak/MinIO smoke, encrypted backup, volume destruction, restore и migration rehearsal;
+- frontend install, lint, Vitest с diagnostic coverage, type-check/build и `npm audit --audit-level=high`;
+- E2E lifecycle, CI disk guard и base/E2E/production/rehearsal Compose/config contracts без image build;
+- backend/frontend coverage artifacts;
 - GitHub Actions с read-only `contents` permission.
+
+Ручной workflow `Release readiness`, обязательный перед release и после Runner/production topology changes, выполняет:
+
+- guarded ephemeral-runner disk capacity check и observable E2E Docker build;
+- Playwright PKCE/profile/role/content/desktop/axe/visual/real Judge0 checks без автоматических retries;
+- production-like TLS/Keycloak/MinIO smoke, encrypted backup, volume destruction, restore и migration rehearsal;
+- browser reports, trace, screenshot diffs и failure logs как artifacts.
+
+Локальный `make release-check` сохраняет полный release-wide contract.
 
 Live deploy остаётся ручным operator action и не выполняется CI; rehearsal доказывает тот же Compose/script path
 на disposable local TLS stack.

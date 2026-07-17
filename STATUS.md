@@ -116,7 +116,7 @@ Demo lesson и две demo-задачи остаются заменяемыми 
   local demo bootstrap и создаёт отдельного MinIO application user с bucket-scoped S3 policy.
 - Root Makefile содержит реальные targets для build/test/lint, integration/fuzz/race/E2E, sqlc/migrations,
   production config/smoke, backup/restore и full release rehearsal/check.
-- `docker-compose.e2e.yml` и `scripts/e2e-stack.sh` поднимают отдельный project на портах `13100/15200/18082`, создают одноразовые business/Judge0 PostgreSQL и MinIO volumes, сбрасывают content/task/project state и lesson-image/project-snapshot prefixes перед каждым Playwright test и удаляют весь graph после suite; CI отделяет observable cold image build от Playwright readiness, guarded cleanup освобождает на одноразовом GitHub runner место под 15-ГБ Judge0 image, browser suite запускается с prebuilt graph и platform-specific pixel-perfect baselines, а ARM-host E2E имеет отдельный `60/90` emulated compiler allowance без изменения student/base/production limits.
+- `docker-compose.e2e.yml` и `scripts/e2e-stack.sh` поднимают отдельный project на портах `13100/15200/18082`, создают одноразовые business/Judge0 PostgreSQL и MinIO volumes, сбрасывают content/task/project state и lesson-image/project-snapshot prefixes перед каждым Playwright test и удаляют весь graph после suite; bounded push/PR CI не строит 15-ГБ Judge0 image, а ручной `Release readiness` отделяет observable cold build от Playwright readiness, запускает browser suite без retries на prebuilt graph и затем переиспользует runner для production-like rehearsal.
 - Integration tests через Testcontainers проверяют upgrade Stage 2A → current schema, singleton курса, profile/avatar persistence, S3 adapter, tree operations/conflicts, atomic content+task publication, media copy, published immutability, practice/progress/activity/community semantics и реальный PostgreSQL+MinIO project import/exact blob/historical snapshot/annotation/comment path, user isolation, version safety, least privilege и честный rollback refusal.
 - Production-like rehearsal поднимает local TLS topology, проверяет health/issuer/origins/закрытый Keycloak admin и
   production MinIO contract, создаёт encrypted backup обеих databases и bucket, удаляет все volumes,
@@ -181,7 +181,7 @@ make release-rehearsal
 docker compose up --build -d --wait
 ```
 
-Desktop visual baselines находятся в `frontend/e2e/__screenshots__/desktop-chromium/`. Disposable E2E graph после штатного Playwright завершения удаляется вместе со своими volumes; one-shot bootstrap/migrator/content-seed containers должны завершаться с code 0.
+Desktop visual baselines находятся в `frontend/e2e/__screenshots__/{darwin,linux}/desktop-chromium/`. Monaco glyph layers исключены только из screenshot comparison; editor behavior и Run/Test остаются частью acceptance journey. Disposable E2E graph после штатного Playwright завершения удаляется вместе со своими volumes; one-shot bootstrap/migrator/content-seed containers должны завершаться с code 0.
 
 ## Следующая граница
 
