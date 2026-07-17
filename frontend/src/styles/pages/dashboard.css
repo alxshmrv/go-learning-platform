@@ -518,7 +518,7 @@
 }
 
 .achievement-grid li[data-unlocked="true"] em {
-  color: var(--nav-gold);
+  color: var(--carbon);
 }
 
 .command-link {

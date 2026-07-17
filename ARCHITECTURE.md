@@ -753,6 +753,9 @@ Playwright использует отдельный disposable Compose project: f
   только неиспользуемые Android/.NET/Haskell/Boost SDK из runner image, проверяют минимум 25 GiB свободного места
   и после E2E build удаляют intermediate BuildKit cache. Guard запрещает этот cleanup вне явно помеченного
   ephemeral GitHub Actions runner; production host и developer machine этим путём не затрагиваются.
+- Playwright visual baselines разделены по browser host platform (`darwin`/`linux`): системная растеризация Arial
+  отличается между macOS и Ubuntu, поэтому каждая поддерживаемая test platform сохраняет строгий pixel-perfect
+  baseline без общего cross-platform tolerance.
 
 ### Makefile
 

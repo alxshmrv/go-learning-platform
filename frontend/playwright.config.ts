@@ -1,16 +1,24 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const snapshotPlatform = process.env.E2E_SNAPSHOT_PLATFORM ?? process.platform
+const browserServerEndpoint = process.env.PLAYWRIGHT_WS_ENDPOINT
+
+if (!/^[a-z0-9_-]+$/i.test(snapshotPlatform)) {
+  throw new Error('E2E_SNAPSHOT_PLATFORM must be a filesystem-safe platform name')
+}
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
   reporter: 'html',
-  snapshotPathTemplate: '{testDir}/__screenshots__/{projectName}/{testFilePath}/{arg}{ext}',
+  snapshotPathTemplate: `{testDir}/__screenshots__/${snapshotPlatform}/{projectName}/{testFilePath}/{arg}{ext}`,
   use: {
     baseURL: 'http://localhost:13100',
     trace: 'on-first-retry',
     colorScheme: 'light',
+    connectOptions: browserServerEndpoint ? { wsEndpoint: browserServerEndpoint } : undefined,
   },
   projects: [
     {
