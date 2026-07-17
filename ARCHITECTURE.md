@@ -749,6 +749,10 @@ Playwright использует отдельный disposable Compose project: f
   off-host encrypted backup обязательны.
 - `docker-compose.rehearsal.yml` даёт disposable local TLS и CA trust только тестовому stack. Release rehearsal
   проверяет production topology, destructive backup/restore и migration upgrade без подмены production code path.
+- Pinned Judge0 image занимает около 15 GiB. Docker jobs на одноразовом GitHub-hosted runner перед build удаляют
+  только неиспользуемые Android/.NET/Haskell/Boost SDK из runner image, проверяют минимум 25 GiB свободного места
+  и после E2E build удаляют intermediate BuildKit cache. Guard запрещает этот cleanup вне явно помеченного
+  ephemeral GitHub Actions runner; production host и developer machine этим путём не затрагиваются.
 
 ### Makefile
 
@@ -853,7 +857,7 @@ Single VPS — один failure domain, а не HA topology. Потеря host �
 - `go vet ./...`;
 - `go tool staticcheck ./...`;
 - `go tool govulncheck ./...`;
-- frontend install, lint, Vitest с diagnostic coverage, type-check/build, отдельная observable Docker build phase и Playwright PKCE/profile/role/content publish/desktop/axe/visual checks на prebuilt disposable E2E graph; coverage, browser reports и failure logs сохраняются как CI artifacts;
+- frontend install, lint, Vitest с diagnostic coverage, type-check/build, guarded ephemeral-runner disk capacity check, отдельная observable Docker build phase и Playwright PKCE/profile/role/content publish/desktop/axe/visual checks на prebuilt disposable E2E graph; coverage, browser reports и failure logs сохраняются как CI artifacts;
 - full Compose Dockerfile build и base/E2E/production/rehearsal config validation;
 - `npm audit --audit-level=high`;
 - production-like TLS/Keycloak/MinIO smoke, encrypted backup, volume destruction, restore и migration rehearsal;

@@ -75,6 +75,8 @@ bash -n \
   "${repo_root}/scripts/smoke-production.sh" \
   "${repo_root}/scripts/validate-production-config.sh" \
   "${repo_root}/scripts/release-rehearsal.sh" \
+  "${repo_root}/scripts/prepare-ci-docker-host.sh" \
+  "${repo_root}/scripts/test-prepare-ci-docker-host.sh" \
   "${repo_root}/infrastructure/keycloak/configure-production.sh"
 sh -n "${repo_root}/infrastructure/minio/bootstrap-production.sh"
 sh -n \
