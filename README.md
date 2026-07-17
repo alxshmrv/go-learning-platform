@@ -6,7 +6,11 @@
 
 ## Текущий статус
 
-**Stage 1 Foundation + Identity и shell завершён.** PostgreSQL, migrations/sqlc, Keycloak PKCE, persisted profile, private avatar, MinIO и полный Compose graph работают; MVP ещё не готов, потому что content, Runner, progress, community и projects не реализованы. Подробная матрица находится в [`STATUS.md`](./STATUS.md).
+**Stage 6 Production readiness завершён.** Engineering scope MVP реализован: content/practice/progress/community/
+Project Library работают, production topology использует Caddy/TLS, Keycloak exact origins и self-hosted MinIO,
+а encrypted backup/restore проверен с полным уничтожением volumes. Live deploy и реальное наполнение курса не
+выполнялись. Подробная матрица находится в [`STATUS.md`](./STATUS.md), runbook — в
+[`OPERATIONS.md`](./OPERATIONS.md).
 
 ## Быстрый запуск
 
@@ -40,28 +44,42 @@ make down
 - Nintendo.com 2001 console-chrome shell по `DESIGN.md`;
 - Keycloak Authorization Code + PKCE, login/logout и независимые API role policies;
 - реальный persisted UserProfile: display name, C# preference и private avatar;
-- страницы-каркасы главной, курса, урока/практики, проектов и admin;
+- course/lesson authoring и immutable publication, inline practice через изолированный Judge0;
+- progress, active time, streak/calendar/achievements, discussions/moderation и Project Library;
 - lazy-loaded Monaco с освобождением editor/model при уходе со страницы;
 - Go 1.26 API с pgx/sqlc, goose migrator, S3 adapter, structured logging, timeouts и graceful shutdown;
 - PostgreSQL 18, Keycloak 26.7, MinIO private bucket и dependency-aware Compose;
-- production override, Testcontainers integration, Vitest и Playwright PKCE/E2E/visual checks;
+- Caddy/TLS production override, exact Keycloak origins и self-hosted private MinIO с least-privilege app user;
+- encrypted PostgreSQL + MinIO backup/restore и destructive production-like release rehearsal;
+- Testcontainers integration, native fuzzing, Vitest и Playwright PKCE/E2E/axe/visual checks;
 - desktop visual baselines для dashboard и широкой Monaco practice surface.
 
-## Чего намеренно нет
+## Что остаётся вне engineering MVP
 
-Учебный контент, publishing workflow, Judge0, autosave/submissions, progress, comments и project import пока не подключены. Run/Format не исполняют код и не показывают фиктивный успех. Полный scope и последовательность реализации зафиксированы в `MVP.md`.
+Demo lesson и две demo-задачи — fixtures, а не готовый курс. Live production deploy, high availability,
+регистрация, платежи, notifications, mobile shell и полный observability stack не входят в эту поставку.
+Production MinIO сознательно работает на том же single VPS; поэтому зашифрованную DR-копию обязательно выносить
+с host. Полный scope зафиксирован в [`MVP.md`](./MVP.md).
 
 ## Локальные проверки
 
 ```bash
 make test
 make test-integration
+make test-fuzz
+make test-race
 make test-e2e
 make lint
+make audit
 make build
 make generate
 make migration-status
+make compose-config
+make release-rehearsal
 ```
+
+Полная release-проверка: `make release-check`. Production setup, smoke, backup и restore описаны в
+[`OPERATIONS.md`](./OPERATIONS.md).
 
 Frontend отдельно:
 

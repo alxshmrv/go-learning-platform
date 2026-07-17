@@ -1,9 +1,8 @@
 # Go Learning Platform — Architecture
 
-> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation, Stage 1 Identity/shell, Stage 2
-> Content platform, Stage 3 Practice, Stage 4 Progress и Stage 5 Community/Project Library реализованы; следующая
-> граница — Stage 6 Production readiness. Фактический срез и оставшиеся расхождения отслеживаются в
-> [`STATUS.md`](./STATUS.md).
+> Документ фиксирует архитектуру первой версии. Stage 0–6, включая Production readiness, реализованы и проверены
+> production-like rehearsal. Фактический срез и честные ограничения отслеживаются в [`STATUS.md`](./STATUS.md),
+> эксплуатация — в [`OPERATIONS.md`](./OPERATIONS.md).
 > Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes
 > определяются до первого production deploy.
 
@@ -39,7 +38,7 @@
 | UI                       | Tailwind v4 tooling, project CSS tokens и typed `shared/ui`          |
 | Code editor              | Monaco Editor                                                       |
 | Auth                     | Keycloak + `coreos/go-oidc/v3`, OIDC/JWT, Authorization Code + PKCE |
-| Object storage           | MinIO/S3 через AWS SDK for Go v2                                    |
+| Object storage           | Self-hosted MinIO local/production через AWS SDK for Go v2          |
 | Code execution           | Self-hosted Judge0 через внутренний `coderunner` adapter            |
 | Containers               | Docker Compose локально и на первой production-инсталляции          |
 | Backend tests            | `testing`, `httptest`, Testcontainers for Go, fuzzing               |
@@ -67,7 +66,7 @@ flowchart LR
     Frontend -->|OIDC PKCE| Keycloak[Keycloak]
     Frontend -->|JWT + REST| Api[Go API]
     Api --> Postgres[(PostgreSQL)]
-    Api --> Storage[(MinIO / S3)]
+    Api --> Storage[(Self-hosted MinIO)]
     Api --> Runner[Judge0]
     Api --> GitHub[GitHub API]
     Frontend --> Video[Allowed video providers]
@@ -88,7 +87,7 @@ flowchart LR
 
 Backend — один Go module, один процесс API и отдельная короткоживущая команда миграций. Код группируется по возможностям продукта, а не по механическим слоям. `internal` запрещает внешнее использование implementation packages; `cmd` содержит только entrypoints и сборку зависимостей.
 
-Фактическая структура после Stage 5B:
+Фактическая структура после Stage 6:
 
 ```text
 backend/
@@ -609,7 +608,9 @@ snapshot, `/admin/projects` — protected import/refresh/annotation console. Rea
 - нормализованные project snapshots/file blobs;
 - изображения учебного контента, если они загружаются автором.
 
-Metadata и permissions хранятся в PostgreSQL. Локально используется MinIO, production — S3-compatible provider через один concrete adapter; interface появляется у потребляющего feature package, а не как универсальная storage abstraction.
+Metadata и permissions хранятся в PostgreSQL. И local, и первая production-инсталляция используют self-hosted
+MinIO через один concrete S3 adapter; interface появляется у потребляющего feature package, а не как
+универсальная storage abstraction. Production API получает отдельного bucket-scoped user, не root credentials.
 
 На Stage 1 adapter обслуживает private avatars: API принимает только фактически распознанные PNG/JPEG/WebP до 2 MiB, сохраняет opaque object key, а browser получает файл только через authenticated API proxy. Bucket не публикуется и не является authorization boundary.
 
@@ -669,10 +670,10 @@ PUT    /api/v1/admin/comment-restrictions
 
 ## 12. Docker и локальный DX
 
-### Текущее состояние после Stage 5B
+### Текущее состояние после Stage 6
 
-Foundation, Identity/shell, Content platform, Practice, Progress, Community и Project Library завершены; полная
-межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит
+Foundation, Identity/shell, Content platform, Practice, Progress, Community, Project Library и Production
+readiness завершены; полная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит
 dependency-aware graph:
 
 ```text
@@ -730,14 +731,24 @@ Playwright использует отдельный disposable Compose project: f
 - `docker-compose.yml` описывает полный текущий application/Runner graph с healthchecks и `service_completed_successfully` для one-shot migration/bootstrap/seed jobs.
 - PostgreSQL хранит business и Keycloak в отдельных databases/roles; bootstrap, migration owner и API runtime разделены, а runtime не может подключиться к identity database. MinIO bucket private и создаётся one-shot job.
 - API стартует только после migrator, local content seed, local identity bootstrap, bucket bootstrap и зарегистрированного Judge0 worker; readiness повторно проверяет PostgreSQL, object storage и code runner. Judge0 health endpoint остаётся read-only: он исключает только регистрации с просроченным Resque heartbeat и не запускает worker PID pruning из отдельного server container.
-- `docker-compose.production.yml` требует явные secrets/public issuer, отключает demo-user и demo-content bootstrap, использует optimized Keycloak, снимает host port API и добавляет hardening/resource limits.
+- `docker-compose.production.yml` требует явные secrets/domains, добавляет Caddy как единственную public edge на
+  `80/443`, оставляет frontend/API/Keycloak/PostgreSQL/MinIO/Judge0 internal-only, отключает demo bootstrap,
+  использует optimized Keycloak и добавляет hardening/resource limits.
+- Public frontend/Keycloak hostnames являются network aliases Caddy внутри production Compose. Поэтому API
+  получает discovery/JWKS через тот же HTTPS issuer без зависимости от VPS hairpin NAT или внешнего DNS route.
 - `docker-compose.e2e.yml` меняет test-facing ports/issuer, content seed на deterministic reset и только для emulated ARM-host E2E повышает host-controlled compiler allowance до `60 CPU s / 90 wall s`; student runtime и base/production compiler limits не меняются. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; Playwright запрещает reuse существующего server, сбрасывает PostgreSQL content и MinIO lesson-image/project-snapshot prefixes перед каждым test и удаляет containers/network/volumes через graceful shutdown.
 - Frontend Docker build формирует `connect-src` CSP из того же `VITE_OIDC_URL`, что использует `keycloak-js`, поэтому смена E2E/production issuer не оставляет token endpoint заблокированным старым origin.
-- Realm export намеренно содержит только local redirect URIs. Production provisioning до deploy обязан установить точные HTTPS redirect URI/web origin выбранного frontend domain; wildcard для неизвестного будущего домена в Git не добавляется.
+- Realm export намеренно содержит только local redirect URIs. Production one-shot provisioning устанавливает
+  exact HTTPS redirect URI/web origin выбранного frontend domain и проверяет отсутствие localhost; wildcard для
+  неизвестного домена в Git не добавляется.
 - Judge0 API остаётся internal-only и аутентифицированным; только worker получает необходимый privileged/cgroup access, platform/browser не получают Judge0 topology или token.
 - Runner image pins Judge0 1.13.1, checksum-verified isolate 2.2.1 и официальный checksum-verified Go 1.26.5; старый bundled Go 1.13.5 удалён. Overlay разделяет compiler/runtime budgets, предварительно собирает immutable `std` cache и требует реально зарегистрированную execution queue.
 - Production secrets приходят из env/secret storage, а не из Git.
-- Community MinIO image закреплён для local prototype; production требует отдельно выбранного поддерживаемого S3-compatible provider/maintenance policy.
+- Production provider — закреплённый self-hosted MinIO на том же single VPS. API использует отдельного user с
+  get/list/put/delete только private bucket. Это сознательный cost/complexity trade-off без HA; disk monitoring и
+  off-host encrypted backup обязательны.
+- `docker-compose.rehearsal.yml` даёт disposable local TLS и CA trust только тестовому stack. Release rehearsal
+  проверяет production topology, destructive backup/restore и migration upgrade без подмены production code path.
 
 ### Makefile
 
@@ -753,29 +764,40 @@ make build
 make test
 make test-integration
 make test-fuzz
+make test-race
 make test-e2e
 make lint
+make audit
 make format
 make generate
 make migrate
 make seed
 make migration-status
 make compose-config
+make production-config
+make backup
+make restore
+make production-smoke
+make release-rehearsal
+make release-check
 ```
 
-`make up` строит graph и ждёт healthchecks; `make migrate` и `make migration-status` запускают реальный embedded goose command в одноразовом API image; `make seed` повторяемо применяет local demo fixture после migrations; `make generate` запускает закреплённый sqlc tool. Integration/E2E targets отделены от быстрых unit tests.
+`make up` строит graph и ждёт healthchecks; `make migrate` и `make migration-status` запускают реальный embedded
+goose command в одноразовом API image; `make seed` повторяемо применяет local demo fixture после migrations;
+`make generate` запускает закреплённый sqlc tool. Production targets используют `.env.production` и процедуры из
+[`OPERATIONS.md`](./OPERATIONS.md); `release-check` объединяет release-wide gates.
 
 ## 13. Production
 
 Первая production-инсталляция рассчитана на один Linux VPS:
 
-- reverse proxy и TLS;
+- Caddy reverse proxy и automatic TLS;
 - Docker Compose;
 - PostgreSQL volume;
 - Keycloak на PostgreSQL;
-- S3-compatible object storage;
+- self-hosted private MinIO на том же VPS;
 - закрытый Judge0 network;
-- регулярные backup database и object storage metadata;
+- регулярные encrypted backup обеих databases и MinIO data с обязательной off-host копией;
 - healthchecks и внешний uptime probe.
 
 Обязательный минимум наблюдаемости:
@@ -788,6 +810,13 @@ make compose-config
 - импорт project failure logs.
 
 Prometheus/Grafana/Loki/Tempo не являются зависимостями MVP. Код не должен мешать позднему подключению OpenTelemetry.
+
+Single VPS — один failure domain, а не HA topology. Потеря host одновременно затрагивает PostgreSQL и MinIO;
+локальный backup на том же диске не считается disaster recovery. Backup останавливает public write path,
+проверяет custom PostgreSQL dumps, зеркалирует bucket, шифрует bundle через age и после этого обязан быть вынесен
+с VPS. Restore отвергает повреждённый checksum, небезопасные archive paths/types, другой bucket и по умолчанию
+непустой target, затем восстанавливает обе databases/object data, применяет current migrations и ждёт health.
+Полный операторский контракт находится в [`OPERATIONS.md`](./OPERATIONS.md).
 
 ## 14. Testing и CI
 
@@ -825,12 +854,13 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 - `go tool staticcheck ./...`;
 - `go tool govulncheck ./...`;
 - frontend install, lint, Vitest с diagnostic coverage, type-check/build и Playwright PKCE/profile/role/content publish/desktop/axe/visual checks на disposable E2E graph; coverage, browser reports и failure logs сохраняются как CI artifacts;
-- full Compose Dockerfile build и base/E2E/production config validation;
+- full Compose Dockerfile build и base/E2E/production/rehearsal config validation;
+- `npm audit --audit-level=high`;
+- production-like TLS/Keycloak/MinIO smoke, encrypted backup, volume destruction, restore и migration rehearsal;
 - GitHub Actions с read-only `contents` permission.
 
-### CI gates после появления соответствующих подсистем
-
-- backup/restore и external deployment smoke на Stage 6.
+Live deploy остаётся ручным operator action и не выполняется CI; rehearsal доказывает тот же Compose/script path
+на disposable local TLS stack.
 
 ## 15. Что заимствуем из Trenero
 
@@ -853,7 +883,7 @@ Trenero в `/Users/alxshmrv/Trenero/app` — read-only инженерный ре
 - разделение frontend/backend/infrastructure;
 - отдельный migrator как init-container;
 - Keycloak realm import;
-- MinIO local / S3 production adapter;
+- self-hosted MinIO local/production через S3 adapter;
 - Makefile как единый DX entrypoint;
 - base + production Compose;
 - healthchecks, CI, backup discipline;
@@ -879,6 +909,7 @@ Trenero в `/Users/alxshmrv/Trenero/app` — read-only инженерный ре
 - `TESTABILITY.md` — подробная testability и verification strategy.
 - `MVP.md` — граница первой поставки.
 - `AGENTS.md` — короткие операционные правила для работы с репозиторием.
+- `OPERATIONS.md` — production release, backup/restore и recovery runbook.
 
 Изменение продуктового поведения сначала отражается в `PRODUCT.md`. Изменение технологии или границы сервисов отражается в `ARCHITECTURE.md`. Значимые альтернативы следует фиксировать отдельным ADR в будущем каталоге `docs/adr/`.
 

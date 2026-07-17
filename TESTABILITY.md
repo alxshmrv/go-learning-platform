@@ -232,7 +232,8 @@ OIDC/JWT tests не должны зависеть от публичного Keyc
 
 Integration tests должны покрывать put/get/delete, not found, content type, size metadata, opaque keys и private access assumptions. Use case tests отдельно проверяют согласованность PostgreSQL metadata и object lifecycle при частичных отказах.
 
-Не считать MinIO доказательством всех особенностей будущего production provider; provider-specific behavior проверяется contract smoke после выбора production storage.
+MinIO integration test доказывает общий adapter contract. Выбранный production MinIO дополнительно проходит
+production-credential smoke; при будущей смене provider его особенности потребуют отдельного contract smoke.
 
 ### 6.10 Concurrency, timers и lifecycle
 
@@ -698,14 +699,21 @@ browser timer не заменяет server clock и PostgreSQL concurrency evide
 
 ### Stage 6 — Production readiness
 
-Добавить:
+**Stage 6 evidence закрыт:**
 
-- backup/restore verification;
-- migration upgrade rehearsal на production-like copy;
-- external health/TLS smoke;
-- Runner resource-limit verification;
-- выбранный production S3 provider contract smoke;
-- release-wide race, security, E2E и visual gates.
+- production config contract доказывает, что только Caddy публикует `80/443`, а API, frontend, Keycloak,
+  PostgreSQL, MinIO и Judge0 остаются internal-only; public hostnames резолвятся в Caddy внутри network, обе
+  Caddy configs проходят native validation;
+- disposable rehearsal проверяет real TLS transport, live/ready, exact Keycloak issuer/redirect origin, отказ
+  localhost origin и закрытый public admin route;
+- выбранный production provider — тот же pinned self-hosted MinIO: real app credentials проходят
+  put/read/stat/delete, anonymous read запрещён, а application user не имеет admin access;
+- backup валидирует custom dumps `platform`/`keycloak`, зеркалирует private bucket, checksums payload и шифрует
+  age; rehearsal удаляет все volumes и проверяет PostgreSQL row + exact MinIO object после restore;
+- restore проверяет artifact/inner checksums, archive path/type, bucket identity и non-empty refusal, затем применяет
+  current migrations; applied schema сверяется с фактическим количеством migration files;
+- Stage 3 disposable Runner security/resource matrix остаётся release gate; CI и `make release-check` дополнительно
+  выполняют race, static/security, native fuzz, npm audit, full PKCE E2E, axe и visual baselines.
 
 ## 15. Anti-patterns
 

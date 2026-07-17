@@ -1,0 +1,83 @@
+services:
+  platform-proxy:
+    environment:
+      ACME_EMAIL: rehearsal@example.invalid
+      PLATFORM_DOMAIN: platform.localhost:14443
+      KEYCLOAK_DOMAIN: auth.platform.localhost:14443
+    ports: !override
+      - "127.0.0.1:14080:14080"
+      - "127.0.0.1:14443:14443"
+    volumes:
+      - ./infrastructure/caddy/Caddyfile.rehearsal:/etc/caddy/Caddyfile:ro
+      - platform-caddy-data:/data
+      - platform-caddy-config:/config
+    networks:
+      default:
+        aliases: !override
+          - platform.localhost
+          - auth.platform.localhost
+        ipv4_address: 172.31.250.10
+    healthcheck:
+      test: ["CMD-SHELL", "pidof caddy >/dev/null && test -s /data/caddy/pki/authorities/local/root.crt"]
+      interval: 5s
+      timeout: 3s
+      retries: 18
+      start_period: 3s
+
+  platform-keycloak:
+    environment:
+      KC_HOSTNAME: https://auth.platform.localhost:14443
+      KC_PROXY_TRUSTED_ADDRESSES: 172.31.250.10
+
+  platform-keycloak-production-config:
+    environment:
+      PLATFORM_PUBLIC_URL: https://platform.localhost:14443
+
+  platform-rehearsal-ca-export:
+    image: caddy:2.11.4-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - >-
+        cp /caddy-data/caddy/pki/authorities/local/root.crt /trust/root.crt &&
+        chmod 0444 /trust/root.crt
+    volumes:
+      - platform-caddy-data:/caddy-data:ro
+      - platform-rehearsal-trust:/trust
+    depends_on:
+      platform-proxy:
+        condition: service_healthy
+    restart: "no"
+
+  platform-api:
+    environment:
+      OIDC_ISSUER_URL: https://auth.platform.localhost:14443/realms/platform
+      SSL_CERT_FILE: /trust/root.crt
+    depends_on: !override
+      platform-content-seed:
+        condition: service_completed_successfully
+      platform-migrator:
+        condition: service_completed_successfully
+      platform-keycloak-production-config:
+        condition: service_completed_successfully
+      platform-keycloak-bootstrap:
+        condition: service_completed_successfully
+      platform-minio-bootstrap:
+        condition: service_completed_successfully
+      platform-judge0-workers:
+        condition: service_healthy
+      platform-rehearsal-ca-export:
+        condition: service_completed_successfully
+    volumes:
+      - platform-rehearsal-trust:/trust:ro
+
+  platform-frontend:
+    build:
+      args:
+        VITE_OIDC_URL: https://auth.platform.localhost:14443
+        VITE_OIDC_REALM: platform
+        VITE_OIDC_CLIENT_ID: platform-web
+
+volumes:
+  platform-caddy-data:
+  platform-caddy-config:
+  platform-rehearsal-trust:

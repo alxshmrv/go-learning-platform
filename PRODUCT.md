@@ -2,10 +2,9 @@
 
 > Рабочее название отсутствует. До выбора бренда в документации используется название «платформа».
 
-Фактическая зрелость реализации отслеживается в [`STATUS.md`](./STATUS.md). Stage 5 уже соблюдает закрытый
-Keycloak access, discussion/moderation contract и read-only Project Library с bounded GitHub/ZIP import,
-immutable snapshots, annotations и search/filter вместе с завершёнными Content/Practice/Progress flows; этот
-документ по-прежнему описывает целевое поведение всего продукта, а Production readiness ещё не завершён.
+Фактическая зрелость реализации отслеживается в [`STATUS.md`](./STATUS.md). Engineering scope MVP, включая
+Production readiness, реализован; live deploy и наполнение курса остаются отдельными действиями. Этот документ
+по-прежнему описывает продуктовый контракт, а эксплуатационный порядок закреплён в [`OPERATIONS.md`](./OPERATIONS.md).
 
 ## 1. Назначение
 

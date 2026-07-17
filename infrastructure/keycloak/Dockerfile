@@ -10,6 +10,7 @@ FROM quay.io/keycloak/keycloak:26.7.0@sha256:2eb3cd316835c990e69e26ade292ffa78f6
 COPY --from=builder /opt/keycloak/ /opt/keycloak/
 COPY realm-platform.json /opt/keycloak/data/import/realm-platform.json
 COPY --chmod=0755 bootstrap.sh /opt/keycloak/bootstrap/bootstrap.sh
+COPY --chmod=0755 configure-production.sh /opt/keycloak/bootstrap/configure-production.sh
 
 USER 1000
 ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]

@@ -4,9 +4,8 @@
 
 ## Текущий этап
 
-**Stage 5B complete: Project Library.** Bounded GitHub/ZIP import, immutable snapshots, read-only viewer,
-annotations, search/filter и project comments завершены. MVP ещё не готов; следующая продуктовая граница —
-Stage 6 Production readiness.
+**Stage 6 complete: Production readiness.** Engineering scope MVP реализован и проходит production-like release
+rehearsal. Live production deploy и реальное наполнение курса остаются отдельными действиями.
 
 Платформа имеет редактируемую иерархию курса, полный набор content/practice blocks и сквозную immutable
 publication lesson + task versions. Student выполняет короткие multi-file programs через Judge0, явно завершает
@@ -14,7 +13,7 @@ exact lesson version и видит progress/activity projection. Под lesson �
 plain-text обсуждение; ordinary DTO не раскрывает Keycloak subject и hidden/deleted body, а admin управляет
 visibility, tombstone deletion и serialized author restriction. Отдельная библиотека хранит безопасно
 нормализованные immutable snapshots GitHub/ZIP проектов и показывает README/tree/read-only source/annotations.
-Demo lesson и две demo-задачи остаются заменяемыми fixtures; production deployment ещё не готов.
+Demo lesson и две demo-задачи остаются заменяемыми fixtures; live deployment не выполнялся.
 
 ## Прогресс по этапам MVP
 
@@ -29,7 +28,7 @@ Demo lesson и две demo-задачи остаются заменяемыми 
 | 4. Progress | Complete | Append-only completion хранит exact lesson version; dashboard/course map показывают реальные aggregates и recommendation. Server-capped heartbeat, local streak, 42-day calendar и четыре derived achievements проверены end-to-end. |
 | 5A. Community | Complete | Lesson/task comments, direct replies, tombstones, opaque keyset pages, admin hide/delete и reversible per-sub restriction проверены unit/HTTP/PostgreSQL/Vue/PKCE E2E. |
 | 5B. Project Library | Complete | Controlled GitHub exact-SHA import, bounded ZIP import, immutable snapshots, catalog/search/filter, README/tree/read-only Monaco viewer, annotations и project comments проверены unit/HTTP/PostgreSQL/MinIO/fuzz/Vue/PKCE E2E. |
-| 6. Production readiness | Partial foundation | Есть pinned multi-stage images, full-service production override, required production secrets, healthchecks, security headers, hardened internal Judge0 topology и CI smoke. Не выполнены deploy, TLS/reverse proxy, backups и external probes. |
+| 6. Production readiness | Complete | Caddy/TLS edge, exact Keycloak origins, self-hosted production MinIO с least-privilege app user, external smoke и encrypted PostgreSQL + MinIO backup/restore доказаны destructive production-like rehearsal и release-wide gates. |
 
 ## Реализованный срез
 
@@ -112,10 +111,16 @@ Demo lesson и две demo-задачи остаются заменяемыми 
 - Base Compose graph: business PostgreSQL → role/database bootstrap → migrator → local content seed, параллельно Keycloak/MinIO bootstrap и Judge0 PostgreSQL+Redis → API server → cgroup-v2 worker, затем platform API → frontend.
 - Realm, clients, roles и audience mapper хранятся в Git без credentials; local student/admin создаются идемпотентным env-driven bootstrap.
 - PostgreSQL 18.4, Keycloak 26.7.0 и MinIO/mc images закреплены tag + multi-arch digest. Runner image закрепляет upstream Judge0 1.13.1, checksum-verified isolate 2.2.1 и официальный checksum-verified Go 1.26.5; Go 1.13.5 удалён. Compiler использует отдельный finite budget и private copy immutable prebuilt `std` cache; privileged требуется только execution worker.
-- Production override требует явные secrets/public issuer, отключает local demo-user и demo-content bootstrap, запускает optimized Keycloak и не публикует API host port.
-- Root Makefile содержит реальные targets для build/test/lint, integration/fuzz/E2E, sqlc generation, migrations и повторяемой local demo seed.
+- Production override публикует только Caddy `80/443`, оставляет остальные services internal-only, требует явные
+  secrets/domains, запускает optimized Keycloak с trusted-proxy boundary и exact HTTPS client origins, отключает
+  local demo bootstrap и создаёт отдельного MinIO application user с bucket-scoped S3 policy.
+- Root Makefile содержит реальные targets для build/test/lint, integration/fuzz/race/E2E, sqlc/migrations,
+  production config/smoke, backup/restore и full release rehearsal/check.
 - `docker-compose.e2e.yml` и `scripts/e2e-stack.sh` поднимают отдельный project на портах `13100/15200/18082`, создают одноразовые business/Judge0 PostgreSQL и MinIO volumes, сбрасывают content/task/project state и lesson-image/project-snapshot prefixes перед каждым Playwright test и удаляют весь graph после suite; ARM-host E2E имеет отдельный `60/90` emulated compiler allowance без изменения student/base/production limits.
 - Integration tests через Testcontainers проверяют upgrade Stage 2A → current schema, singleton курса, profile/avatar persistence, S3 adapter, tree operations/conflicts, atomic content+task publication, media copy, published immutability, practice/progress/activity/community semantics и реальный PostgreSQL+MinIO project import/exact blob/historical snapshot/annotation/comment path, user isolation, version safety, least privilege и честный rollback refusal.
+- Production-like rehearsal поднимает local TLS topology, проверяет health/issuer/origins/закрытый Keycloak admin и
+  production MinIO contract, создаёт encrypted backup обеих databases и bucket, удаляет все volumes,
+  восстанавливает data, повторно применяет migrations и повторяет smoke.
 
 ## Честные ограничения
 
@@ -126,9 +131,14 @@ Demo lesson и две demo-задачи остаются заменяемыми 
 - Judge0 CE 1.13.1 использует общий cgroup для compile и run, поэтому его `memory` peak включает compiler stage и не публикуется в spike API; hard runtime memory limit доказан отдельным OOM behavior test.
 - Normal CI/E2E не обращается к публичному GitHub: protocol/SSRF/redirect/exact-SHA behavior доказан controlled
   adapter tests, а full browser journey использует admin ZIP import.
-- Production deploy, TLS, backup/restore и внешний uptime probe не выполнялись.
-- Realm export разрешает только local SPA origins; перед production deploy нужно явно provision exact HTTPS redirect URI/web origin выбранного домена.
-- Pinned MinIO community image годится для local prototype; выбор поддерживаемого S3-compatible production provider остаётся обязательным production-решением.
+- Live production deploy и внешний постоянно работающий uptime monitor не выполнялись; repository rehearsal и
+  smoke доказывают release contract, а не состояние конкретного VPS.
+- Realm export намеренно остаётся local; production one-shot provisioning заменяет client redirect URI/web origin
+  exact HTTPS frontend origin и проверяет отсутствие localhost.
+- Production provider выбран: pinned self-hosted MinIO на том же single VPS. Это экономично для ожидаемого объёма,
+  но не даёт HA и имеет общий failure domain с PostgreSQL; зашифрованная DR-копия обязана храниться off-host.
+- Capacity monitoring и запас места обязательны: backup временно требует место для двух database dumps, полного
+  bucket mirror и encrypted artifact.
 
 ## Фактические host ports
 
@@ -162,20 +172,19 @@ npm test
 npm run test:coverage
 npm run build
 npm run test:e2e
-npm audit
+npm audit --audit-level=high
 docker compose config
 docker compose -f docker-compose.yml -f docker-compose.e2e.yml config
 docker compose -f docker-compose.yml -f docker-compose.production.yml config
+PRODUCTION_ENV_FILE=.env.production.example ./scripts/validate-production-config.sh
+make release-rehearsal
 docker compose up --build -d --wait
 ```
 
 Desktop visual baselines находятся в `frontend/e2e/__screenshots__/desktop-chromium/`. Disposable E2E graph после штатного Playwright завершения удаляется вместе со своими volumes; one-shot bootstrap/migrator/content-seed containers должны завершаться с code 0.
 
-## Следующая граница реализации
+## Следующая граница
 
-Stage 6 Production readiness:
-
-1. Выбрать production S3-compatible provider и проверить provider-specific contract.
-2. Подготовить reverse proxy/TLS, exact production Keycloak redirect/origin provisioning и внешний health probe.
-3. Доказать backup/restore PostgreSQL + object storage metadata/data и выполнить production-like migration/release
-   rehearsal с полным race/security/E2E/visual baseline.
+Engineering MVP завершён. Дальше — решение владельца: наполнить курс реальными материалами и выполнить live
+deploy по [`OPERATIONS.md`](./OPERATIONS.md), либо отдельно определить post-MVP scope. Ни одно из этих действий не
+выполняется автоматически.

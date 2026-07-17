@@ -16,28 +16,29 @@
 - [`TESTABILITY.md`](./TESTABILITY.md) — обязательная стратегия тестируемости, уровни тестов, test doubles, fixtures, coverage, CI и risk-based verification.
 - [`MVP.md`](./MVP.md) — обязательный scope, этапы и acceptance scenarios первой версии.
 - [`STATUS.md`](./STATUS.md) — фактически реализованный срез, текущий этап, честные ограничения и следующая граница работы.
+- [`OPERATIONS.md`](./OPERATIONS.md) — production topology, release, backup/restore и incident runbook.
 
 Если реализация меняет принятое решение, обнови соответствующий документ в той же итерации. Не оставляй новые продуктовые правила только в коде или разговоре.
 
 ## Current state
 
-Текущий этап — **Stage 5B complete: Project Library**. Safe GitHub/ZIP import, immutable snapshots, read-only
-viewer, annotations, search/filter и project comments завершены; MVP ещё не готов, следующая граница — Stage 6
-Production readiness. Актуальная матрица находится в [`STATUS.md`](./STATUS.md).
+Текущий этап — **Stage 6 complete: Production readiness**. Engineering scope MVP реализован и проверен;
+реальный production deploy и наполнение курса выполняются отдельно только по прямому запросу. Актуальная матрица
+находится в [`STATUS.md`](./STATUS.md), operational procedure — в [`OPERATIONS.md`](./OPERATIONS.md).
 
 В репозитории реализован следующий срез:
 
 - `frontend/` — защищённая Vue SPA с Keycloak PKCE, role guard, real profile/avatar/course/lesson/progress/community/project queries, recoverable tree/lesson/practice editor, inline multi-file Monaco practice, discussions/moderation, searchable Project Library с read-only Monaco viewer и admin import/annotation console, shell-owned active-time heartbeat, real dashboard/course map, wide PC shell, Vitest coverage и Playwright/axe;
 - `backend/` — Go API с OIDC/JWT boundary, profile/content/admin/practice/progress/activity/community/project endpoints, pgx/sqlc persistence, atomic course-tree editing, immutable lesson/task publication и project snapshots, serialized comment moderation/restrictions, bounded GitHub/ZIP import, server-capped daily activity aggregation, safe Markdown renderers, private S3 objects, hardened Judge0 adapter, readiness и отдельным `cmd/migrate`;
 - `docker-compose.yml` — PostgreSQL, migrator, отдельный local content seed, Keycloak + local bootstrap, MinIO + bucket bootstrap, internal-only Judge0 PostgreSQL/Redis/API/worker, platform API и frontend с health/dependency graph;
-- `docker-compose.production.yml` — required secrets, optimized Keycloak, disabled demo-user bootstrap и hardening для существующих services;
+- `docker-compose.production.yml` — Caddy/TLS edge, exact production Keycloak origins, self-hosted private MinIO с отдельным application user, required secrets, disabled demo bootstrap и service hardening;
+- `docker-compose.rehearsal.yml` + production scripts — disposable local TLS, encrypted backup/restore, external smoke и destructive production-like release rehearsal;
 - `docker-compose.e2e.yml` + `scripts/e2e-stack.sh` — disposable Playwright project с отдельными ports/volumes и deterministic content/project-object reset, без reuse developer database;
-- `.github/workflows/ci.yml` — backend/frontend diagnostic coverage, unit/race/static/security/fuzz, sqlc clean-diff, PostgreSQL/MinIO integration, isolated PKCE E2E и base/E2E/production container config/build gates;
+- `.github/workflows/ci.yml` — backend/frontend diagnostic coverage, unit/race/static/security/fuzz, sqlc clean-diff, PostgreSQL/MinIO integration, isolated PKCE E2E, container gates и full production-like rehearsal;
 - Judge0 обслуживает student Run/Test через backend-only adapter с Go 1.26.5, fixed runtime/compiler budgets, network off, user/direct-peer rate limits, cancellation и disposable resource/security matrix. Hidden checks и unrevealed solutions не возвращаются в browser; imported projects никогда не проходят через Runner.
 
-Identity/profile, shell, Content platform, Practice, Progress, Community и Project Library завершены. Demo lesson
-и две demo-задачи не являются реальным наполнением курса; production acceptance scenarios остаются
-незавершёнными.
+Identity/profile, shell, Content platform, Practice, Progress, Community, Project Library и Production readiness
+завершены. Demo lesson и две demo-задачи не являются реальным наполнением курса; live deploy не выполнялся.
 
 Исходные и инженерные референсы остаются read-only:
 
@@ -84,7 +85,7 @@ Identity/profile, shell, Content platform, Practice, Progress, Community и Proj
 - Data: PostgreSQL через `pgx/v5`; type-safe SQL генерирует `sqlc`; миграции — SQL через `goose`.
 - Auth: Keycloak OIDC/JWT с roles `student` и `admin`, self-registration disabled.
 - Auth adapter: `coreos/go-oidc/v3`; browser использует Authorization Code + PKCE, API валидирует JWT.
-- Storage: MinIO local, S3-compatible production через AWS SDK for Go v2.
+- Storage: self-hosted MinIO local и на первой production-инсталляции через AWS SDK for Go v2.
 - Editor: Monaco.
 - Runner: self-hosted Judge0 за внутренним `coderunner` adapter.
 - Local/initial production: Docker Compose.
@@ -163,6 +164,8 @@ Identity/profile, shell, Content platform, Practice, Progress, Community и Proj
 - Root Makefile уже является основным entrypoint; расширяй его вместе с появлением реальных подсистем.
 - Фактические команды и порты держи синхронизированными в Makefile, Compose, `ARCHITECTURE.md`, `STATUS.md` и здесь.
 - Сохраняй local Compose и production override согласованными по существующим сервисам.
+- Production backup обязан включать обе application/Keycloak databases и private MinIO bucket; зашифрованную
+  DR-копию выноси с VPS, потому что backup на том же single-node host не защищает от потери host.
 - realm export, migrations, Dockerfiles, CI и `.env.example` храни в Git без secrets;
 - не копируй Trenero compose целиком — бери только сервисы, нужные этому продукту.
 - generated code от `sqlc` не редактируй вручную; меняй SQL/schema и перегенерируй.
@@ -183,17 +186,26 @@ make build
 make test
 make test-integration
 make test-fuzz
+make test-race
 make test-e2e
 make lint
+make audit
 make format
 make generate
 make migrate
 make seed
 make migration-status
 make compose-config
+make production-config
+make backup
+make restore
+make production-smoke
+make release-rehearsal
+make release-check
 ```
 
 Host ports: frontend `3100`, API debug/health `127.0.0.1:5200`, Keycloak/issuer `127.0.0.1:18081`. PostgreSQL и MinIO доступны только внутри Compose network. Local demo credentials находятся только в `.env.example`; production override отключает их создание.
+В production только Caddy публикует `80/443`; frontend, API, Keycloak, PostgreSQL, MinIO и Judge0 остаются internal-only.
 
 ## Testing and verification
 

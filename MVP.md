@@ -1,8 +1,8 @@
 # Go Learning Platform — MVP
 
-> **Stage 2 Content platform, Stage 3 Practice, Stage 4 Progress и Stage 5 Community/Project Library завершены.**
-> MVP ещё не готов, текущая граница реализации — Stage 6 Production readiness. Детальная фактическая матрица и
-> проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
+> **Engineering scope MVP и Stage 6 Production readiness завершены.** Production-like release, TLS topology,
+> exact Keycloak origins и encrypted PostgreSQL + MinIO backup/restore проверены. Live deploy и наполнение курса
+> остаются отдельными операционными действиями. Детальная матрица находится в [`STATUS.md`](./STATUS.md).
 
 ## 1. Цель MVP
 
@@ -319,7 +319,13 @@ normal E2E; exact SHA/redirect/download contract проверяется controll
 - Security regression tests.
 - Resource-limit verification for Runner.
 
-**Partial foundation:** есть multi-stage Dockerfiles, nginx headers, full-service healthchecks, required-secret production override, internal-only hardened Judge0 topology и full-stack smoke Foundation/Identity/Content/Practice services. Runner limits/security и persisted practice acceptance Stage 3 закрыты; production deploy, TLS/reverse proxy, backups и external probe отсутствуют, поэтому этап не закрыт.
+**Статус: Complete.** Production override публикует только Caddy `80/443`, автоматически обслуживает TLS,
+оставляет frontend/API/Keycloak/PostgreSQL/MinIO/Judge0 internal-only и доверяет proxy headers только Caddy.
+One-shot provisioning заменяет local Keycloak origins точным HTTPS origin. Production использует self-hosted
+private MinIO на том же VPS с отдельным least-privilege application user. External smoke проверяет health/TLS,
+issuer/origins, закрытый Keycloak admin и MinIO contract; encrypted backup/restore обеих databases и bucket
+проходит после полного удаления volumes и повторного migration upgrade. Full race/security/E2E/visual/rehearsal
+gates включены в release contract. Live deploy не является частью этого репозиторного доказательства.
 
 ## 6. Acceptance scenarios
 

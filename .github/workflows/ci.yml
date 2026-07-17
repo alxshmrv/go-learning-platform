@@ -53,6 +53,7 @@ jobs:
       - run: npm run lint
       - run: npm run test:coverage
       - run: npm run build
+      - run: npm audit --audit-level=high
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - if: always()
@@ -82,12 +83,27 @@ jobs:
           POSTGRES_MIGRATOR_PASSWORD: production-ci-postgres-migrator
           POSTGRES_APP_PASSWORD: production-ci-postgres-app
           KEYCLOAK_DB_PASSWORD: production-ci-keycloak-db
-          KEYCLOAK_PUBLIC_URL: https://auth.example.test
           KEYCLOAK_ADMIN_USERNAME: bootstrap-admin
           KEYCLOAK_ADMIN_PASSWORD: production-ci-keycloak
           MINIO_ROOT_USER: production-ci-minio
           MINIO_ROOT_PASSWORD: production-ci-minio-password
+          S3_ACCESS_KEY: production-ci-minio-app
+          S3_SECRET_KEY: production-ci-minio-app-password
+          S3_BUCKET: platform-private
           JUDGE0_POSTGRES_PASSWORD: production-ci-judge0-postgres
           JUDGE0_REDIS_PASSWORD: production-ci-judge0-redis
           JUDGE0_AUTH_TOKEN: production-ci-judge0-auth
           JUDGE0_SECRET_KEY_BASE: production-ci-judge0-secret-key-base
+          PLATFORM_DOMAIN: learn.example.test
+          KEYCLOAK_DOMAIN: auth.example.test
+          ACME_EMAIL: ops@example.test
+          PLATFORM_PROXY_IP: 172.31.250.10
+      - run: PRODUCTION_ENV_FILE=.env.production.example ./scripts/validate-production-config.sh
+      - run: sudo apt-get update && sudo apt-get install --yes age
+      - run: ./scripts/release-rehearsal.sh
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-rehearsal-logs
+          path: rehearsal-compose.log
+          if-no-files-found: ignore

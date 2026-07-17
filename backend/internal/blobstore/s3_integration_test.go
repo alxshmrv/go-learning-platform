@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -20,7 +22,7 @@ import (
 func TestS3AdapterAgainstMinIO(t *testing.T) {
 	ctx := context.Background()
 	container, err := testcontainers.Run(ctx,
-		"quay.io/minio/minio:RELEASE.2025-06-13T11-33-47Z",
+		"quay.io/minio/minio:RELEASE.2025-06-13T11-33-47Z@sha256:064117214caceaa8d8a90ef7caa58f2b2aeb316b5156afe9ee8da5b4d83e12c8",
 		testcontainers.WithExposedPorts("9000/tcp"),
 		testcontainers.WithEnv(map[string]string{
 			"MINIO_ROOT_USER":     "platform-test",
@@ -56,6 +58,30 @@ func TestS3AdapterAgainstMinIO(t *testing.T) {
 	if err := store.Put(ctx, key, "image/png", strings.NewReader("image"), 5); err != nil {
 		t.Fatalf("Put() error = %v", err)
 	}
+	metadata, err := store.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(store.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		t.Fatalf("head object: %v", err)
+	}
+	if metadata.ContentLength == nil || *metadata.ContentLength != 5 || metadata.ContentType == nil || *metadata.ContentType != "image/png" {
+		t.Fatalf("object metadata length=%v contentType=%v", metadata.ContentLength, metadata.ContentType)
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/"+store.bucket+"/"+key, nil)
+	if err != nil {
+		t.Fatalf("create anonymous request: %v", err)
+	}
+	response, err := (&http.Client{Timeout: 10 * time.Second}).Do(request)
+	if err != nil {
+		t.Fatalf("anonymous get: %v", err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("anonymous get status = %d, want %d", response.StatusCode, http.StatusForbidden)
+	}
+
 	body, err := store.Get(ctx, key)
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
