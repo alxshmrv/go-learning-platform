@@ -2,7 +2,10 @@
 
 > Рабочее название отсутствует. До выбора бренда в документации используется название «платформа».
 
-Фактическая зрелость реализации отслеживается в [`STATUS.md`](./STATUS.md). Stage 4 уже соблюдает закрытый Keycloak access, published-only versioned lesson/task flow, inline practice, явный solution, version-safe completion, active time, local streak и milestone achievements; этот документ по-прежнему описывает целевое поведение всего продукта, а community/project readouts ещё не являются готовыми MVP-функциями.
+Фактическая зрелость реализации отслеживается в [`STATUS.md`](./STATUS.md). Stage 5 уже соблюдает закрытый
+Keycloak access, discussion/moderation contract и read-only Project Library с bounded GitHub/ZIP import,
+immutable snapshots, annotations и search/filter вместе с завершёнными Content/Practice/Progress flows; этот
+документ по-прежнему описывает целевое поведение всего продукта, а Production readiness ещё не завершён.
 
 ## 1. Назначение
 
@@ -290,6 +293,42 @@
 - Импортированные проекты не исполняются.
 - Исходный код самой платформы в эту библиотеку не публикуется.
 
+Stage 5B использует один явный publishing contract без отдельного draft workflow: импорт доступен только
+администратору, выполняется синхронно в рамках bounded request и становится виден всем авторизованным
+пользователям только после полного сохранения source archive, нормализованных файлов и PostgreSQL metadata.
+Частично импортированный проект в каталог не попадает. Для GitHub принимается только canonical публичный
+`https://github.com/{owner}/{repository}` URL без credentials, query, fragment или дополнительных path
+segments; optional terminal `.git` suffix удаляется из canonical identity. Default branch разрешается до exact
+40-символьного commit SHA до загрузки архива.
+
+Каждый успешно импортированный source создаёт стабильный `Project` и immutable `ProjectSnapshot`. Manual
+GitHub refresh повторно разрешает default branch, создаёт следующий snapshot и атомарно переключает current
+snapshot; уже созданный snapshot, его commit, manifest, file blobs и annotations не изменяются. Historical
+snapshot остаётся доступен по своему identity. Неуспешный refresh сохраняет прежний current snapshot. ZIP
+snapshot не имеет выдуманного commit SHA и в MVP обновляется только новым отдельным импортом.
+
+Project metadata задаётся администратором при импорте: title, description, difficulty, topics, technologies и
+practices. Успешный проект сразу появляется в закрытом каталоге. Поиск регистронезависимо проверяет title,
+description и tags; разные filter categories объединяются через AND, а несколько значений внутри одной
+категории — через OR. Каталог имеет opaque keyset pagination. Project viewer показывает current либо явно
+выбранный historical snapshot, root README после server-side safe Markdown rendering, детерминированное дерево
+и только viewable text files. Code tabs read-only; ни viewer, ни project API не имеют операции Run/Test/Format.
+
+Annotations — admin-authored plain text длиной 1..4000 Unicode-символов. Project annotation относится к
+stable project identity; file/line annotation всегда фиксирует exact snapshot и normalized path, а line range
+обязан существовать в viewable text file. Refresh не переносит file/line annotations на новый snapshot
+автоматически. Project comments используют тот же Stage 5A thread/moderation/restriction contract и stable
+project identity; snapshot/file identity в comment target не подменяет project identity.
+
+Архивная политика рассчитана на небольшие эталонные проекты: не более 10 MiB compressed source, 32 MiB
+суммарно после распаковки, 1000 regular files, 5 MiB на один stored file, compression ratio не выше 100:1,
+240 UTF-8 bytes на normalized path и 20 path segments. Directory entries допустимы; symlink, hardlink,
+device/other special type, absolute/drive path, backslash, NUL/control characters, `.`/`..`, duplicate после
+NFC/case-sensitive normalization и выход за любой limit отклоняют импорт целиком. Один общий top-level archive
+wrapper удаляется детерминированно. Binary, invalid UTF-8 и text file больше 512 KiB сохраняются как opaque
+snapshot artifacts, но их content никогда не возвращается browser как text. Root `README.md` рендерится только
+если он проходит тот же viewable-text boundary.
+
 ## 9. Комментарии и сообщество
 
 Комментарии доступны:
@@ -300,11 +339,27 @@
 
 Поддерживаются ответы и небольшие ветки обсуждений. Все комментарии видны всем авторизованным пользователям.
 
+Stage 5 подключает обсуждения к stable lesson, practice task и project identity; project comments валидируются
+через реальную Project Library, а не через невалидируемый placeholder target. Комментарий — plain text после trim,
+от 1 до 2000 Unicode-символов. Ветка имеет один root и один уровень прямых replies; reply на reply, а также
+новый reply к скрытому или удалённому root не создаётся. Pagination идёт по root comments, replies выбранных
+roots возвращаются вместе с ними в хронологическом порядке.
+
+Автор может soft-delete только собственный комментарий, но не редактировать его. Delete необратимо удаляет
+body и оставляет tombstone, чтобы существующие replies не теряли контекст ветки. Hide заменяет body на
+модерационный tombstone для обычных пользователей, но сохраняет текст для admin review. Скрытие или удаление
+root не удаляет уже существующие replies. Обычный comments payload не раскрывает Keycloak `sub`; admin
+moderation payload получает subject только для ownership/restriction action.
+
 Администратор может:
 
 - скрыть комментарий;
 - удалить комментарий;
 - ограничить конкретному пользователю возможность писать комментарии.
+
+Write restriction запрещает новые roots и replies, но не скрывает существующую историю. Ограничение можно
+снять; admin action сериализуется с comment creation, поэтому после подтверждённого запрета новая запись не
+может проскочить из-за конкурентного request.
 
 Не поддерживаются:
 

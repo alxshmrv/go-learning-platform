@@ -1,6 +1,8 @@
 # Go Learning Platform — MVP
 
-> **Stage 2 Content platform, Stage 3 Practice и Stage 4 Progress завершены.** MVP ещё не готов, текущая граница реализации — Stage 5 Community and projects. Детальная фактическая матрица и проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
+> **Stage 2 Content platform, Stage 3 Practice, Stage 4 Progress и Stage 5 Community/Project Library завершены.**
+> MVP ещё не готов, текущая граница реализации — Stage 6 Production readiness. Детальная фактическая матрица и
+> проверенный baseline находятся в [`STATUS.md`](./STATUS.md).
 
 ## 1. Цель MVP
 
@@ -293,6 +295,19 @@ Demo content загружается отдельным local seed/test fixture �
 - Snapshot viewer.
 - Annotations.
 - Search and filters.
+
+**Stage 5A scope:** lesson/task comments, one-level replies, author soft-delete, root/admin keyset pagination,
+admin hide/delete и reversible per-user write restriction. Project comments были отнесены к Stage 5B и включены
+только после появления валидируемой project identity. Реакции, notifications, edit и private discussions не
+добавляются.
+
+**Stage 5A status: Complete.** Domain/HTTP/PostgreSQL/Vue evidence и disposable two-context Playwright journey
+закрывают comments/replies, privacy, ownership, tombstones, moderation, restriction и visual/axe acceptance.
+
+**Stage 5B status: Complete.** Controlled GitHub protocol tests, ZIP regression corpus/native fuzzing,
+HTTP/PostgreSQL/MinIO integration, Vue/TanStack tests и disposable PKCE Playwright ZIP import → catalog →
+README/tree/code/annotation/project-comment journey закрывают Project Library scope. Public GitHub не вызывается
+normal E2E; exact SHA/redirect/download contract проверяется controlled adapter suite.
 
 ### Этап 6. Production readiness
 

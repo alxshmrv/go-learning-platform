@@ -16,8 +16,10 @@ import (
 
 	"platform/backend/internal/blobstore"
 	"platform/backend/internal/coderunner"
+	"platform/backend/internal/community"
 	"platform/backend/internal/config"
 	"platform/backend/internal/dbsql"
+	"platform/backend/internal/githubsource"
 	"platform/backend/internal/httpapi"
 	"platform/backend/internal/identity"
 	"platform/backend/internal/learning"
@@ -25,6 +27,7 @@ import (
 	"platform/backend/internal/practice"
 	"platform/backend/internal/profile"
 	"platform/backend/internal/progress"
+	"platform/backend/internal/projectlib"
 	"platform/backend/internal/ratelimit"
 )
 
@@ -97,6 +100,16 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 	})
 	practiceService := practice.NewService(runner, postgres.NewPracticeRepository(pool))
 	progressService := progress.NewService(postgres.NewProgressRepository(pool), time.Now)
+	communityService := community.NewService(postgres.NewCommunityRepository(pool))
+	projectService := projectlib.NewService(
+		postgres.NewProjectLibraryRepository(pool), objects, githubsource.New(nil), learning.RenderMarkdown,
+		func(ctx context.Context, err error) {
+			logger.WarnContext(ctx, "project snapshot cleanup failed",
+				"request_id", httpapi.RequestID(ctx),
+				"cause", err,
+			)
+		},
+	)
 	practiceLimiter, err := ratelimit.New(ratelimit.Config{
 		User: ratelimit.Policy{
 			Burst:          cfg.Runner.RateLimit.UserBurst,
@@ -126,11 +139,13 @@ func run(rootCtx context.Context, logger *slog.Logger) error {
 		Handler: httpapi.NewHandler(logger, httpapi.Dependencies{
 			Verifier: verifier, Profiles: profiles, Learning: learningService, Practice: practiceService,
 			Progress:            progressService,
+			Community:           communityService,
+			Projects:            projectService,
 			PracticeRateLimiter: practiceLimiter, Readiness: readiness,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      25 * time.Second,
+		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 		BaseContext:       func(net.Listener) context.Context { return requestBaseCtx },

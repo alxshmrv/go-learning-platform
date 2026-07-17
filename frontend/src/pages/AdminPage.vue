@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import gopherAdmin from '@/assets/brand/gopher-admin.png'
+import { routeLocation, type PlatformRoute } from '@/app/navigation'
 import { useAdminSession, usePlatformReadiness } from '@/features/admin/api'
 import AdminLessonEditor from '@/features/learning/AdminLessonEditor.vue'
 import AdminCourseTreeEditor from '@/features/learning/AdminCourseTreeEditor.vue'
@@ -61,12 +63,12 @@ const integrationStatuses = computed<
   },
 ])
 
-const sections: Array<{ icon: ChromeIconName; name: string; detail: string }> = [
+const sections: Array<{ icon: ChromeIconName; name: string; detail: string; route?: PlatformRoute }> = [
   { icon: 'course', name: 'Дерево курса', detail: 'Разделы, модули и уроки' },
   { icon: 'practice', name: 'Задания', detail: 'Starter files и проверки' },
-  { icon: 'projects', name: 'Проекты', detail: 'GitHub и ZIP snapshots' },
+  { icon: 'projects', name: 'Проекты', detail: 'GitHub и ZIP snapshots', route: 'adminProjects' },
   { icon: 'profile', name: 'Пользователи', detail: 'Профили и прогресс' },
-  { icon: 'comments', name: 'Комментарии', detail: 'Модерация обсуждений' },
+  { icon: 'comments', name: 'Комментарии', detail: 'Модерация обсуждений', route: 'adminComments' },
 ]
 </script>
 
@@ -90,12 +92,20 @@ const sections: Array<{ icon: ChromeIconName; name: string; detail: string }> = 
         :meta="session.isSuccess.value ? 'Access verified' : 'Checking policy'"
       />
       <div class="admin-grid">
-        <button v-for="section in sections" :key="section.name" type="button" disabled>
-          <span class="admin-grid__icon"><ChromeIcon :name="section.icon" size="md" /></span>
-          <strong>{{ section.name }}</strong>
-          <small>{{ section.detail }}</small>
-          <ForwardCue class="admin-grid__forward" surface="chip" size="sm" tone="muted" />
-        </button>
+        <template v-for="section in sections" :key="section.name">
+          <RouterLink v-if="section.route" :to="routeLocation(section.route)">
+            <span class="admin-grid__icon"><ChromeIcon :name="section.icon" size="md" /></span>
+            <strong>{{ section.name }}</strong>
+            <small>{{ section.detail }}</small>
+            <ForwardCue class="admin-grid__forward" surface="chip" size="sm" />
+          </RouterLink>
+          <button v-else type="button" disabled>
+            <span class="admin-grid__icon"><ChromeIcon :name="section.icon" size="md" /></span>
+            <strong>{{ section.name }}</strong>
+            <small>{{ section.detail }}</small>
+            <ForwardCue class="admin-grid__forward" surface="chip" size="sm" tone="muted" />
+          </button>
+        </template>
       </div>
     </BevelPanel>
 

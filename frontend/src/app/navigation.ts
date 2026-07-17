@@ -10,8 +10,16 @@ export const platformRoutes = {
     title: 'Практика',
   },
   projects: { name: 'projects', path: '/projects', title: 'Проекты' },
+  project: { name: 'project', path: '/projects/:projectId', title: 'Проект' },
+  projectSnapshot: {
+    name: 'project-snapshot',
+    path: '/projects/:projectId/snapshots/:snapshotId',
+    title: 'Снимок проекта',
+  },
   profile: { name: 'profile', path: '/profile', title: 'Профиль' },
   admin: { name: 'admin', path: '/admin', title: 'Админ' },
+  adminComments: { name: 'admin-comments', path: '/admin/comments', title: 'Модерация' },
+  adminProjects: { name: 'admin-projects', path: '/admin/projects', title: 'Импорт проектов' },
   notFound: { name: 'not-found', path: '/:pathMatch(.*)*', title: 'Не найдено' },
 } as const
 
@@ -56,4 +64,12 @@ export function routeLocation(route: PlatformRoute) {
 
 export function lessonLocation(lessonSlug: string) {
   return { name: platformRoutes.lesson.name, params: { lessonSlug } }
+}
+
+export function projectLocation(projectId: string) {
+  return { name: platformRoutes.project.name, params: { projectId } }
+}
+
+export function projectSnapshotLocation(projectId: string, snapshotId: string) {
+  return { name: platformRoutes.projectSnapshot.name, params: { projectId, snapshotId } }
 }

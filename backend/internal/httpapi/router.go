@@ -16,10 +16,12 @@ import (
 	"time"
 
 	"platform/backend/internal/auth"
+	"platform/backend/internal/community"
 	"platform/backend/internal/learning"
 	"platform/backend/internal/practice"
 	"platform/backend/internal/profile"
 	"platform/backend/internal/progress"
+	"platform/backend/internal/projectlib"
 )
 
 const (
@@ -66,12 +68,35 @@ type ProgressService interface {
 	RecordActivity(context.Context, string, int, int) (progress.Overview, error)
 }
 
+type CommunityService interface {
+	List(context.Context, community.Target, string, int) (community.Page, error)
+	Create(context.Context, community.CreateInput) (community.Comment, error)
+	Delete(context.Context, string, string) error
+	ListModeration(context.Context, string, int) (community.ModerationPage, error)
+	SetHidden(context.Context, string, string, bool) error
+	DeleteAny(context.Context, string, string) error
+	SetRestriction(context.Context, string, string, bool) error
+}
+
+type ProjectLibraryService interface {
+	Catalog(context.Context, projectlib.CatalogFilter, string, int) (projectlib.Page, error)
+	Project(context.Context, string, string) (projectlib.Detail, error)
+	File(context.Context, string, string, string) (projectlib.ViewedFile, error)
+	ImportGitHub(context.Context, projectlib.Metadata, string) (projectlib.Detail, error)
+	ImportZIP(context.Context, projectlib.Metadata, []byte) (projectlib.Detail, error)
+	Refresh(context.Context, string) (projectlib.Detail, error)
+	CreateAnnotation(context.Context, projectlib.AnnotationInput) (projectlib.Annotation, error)
+	DeleteAnnotation(context.Context, string, string) error
+}
+
 type Dependencies struct {
 	Verifier            auth.Verifier
 	Profiles            ProfileService
 	Learning            LearningService
 	Practice            PracticeService
 	Progress            ProgressService
+	Community           CommunityService
+	Projects            ProjectLibraryService
 	PracticeRateLimiter PracticeRateLimiter
 	Readiness           func(context.Context) error
 }
@@ -109,6 +134,13 @@ func NewHandler(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	api.HandleFunc("GET /api/v1/progress", getProgress(dependencies.Progress))
 	api.HandleFunc("POST /api/v1/progress/lessons/{lessonId}/complete", completeLesson(dependencies.Progress))
 	api.HandleFunc("POST /api/v1/progress/activity/heartbeat", recordProgressActivity(dependencies.Progress))
+	api.HandleFunc("GET /api/v1/comments", listComments(dependencies.Community))
+	api.HandleFunc("POST /api/v1/comments", createComment(dependencies.Community))
+	api.HandleFunc("DELETE /api/v1/comments/{commentId}", deleteComment(dependencies.Community))
+	api.HandleFunc("GET /api/v1/projects", listProjects(dependencies.Projects))
+	api.HandleFunc("GET /api/v1/projects/{projectId}", getProject(dependencies.Projects, false))
+	api.HandleFunc("GET /api/v1/projects/{projectId}/snapshots/{snapshotId}", getProject(dependencies.Projects, true))
+	api.HandleFunc("GET /api/v1/projects/{projectId}/snapshots/{snapshotId}/file", getProjectFile(dependencies.Projects))
 	api.Handle("GET /api/v1/admin/session", requireRole(auth.RoleAdmin, http.HandlerFunc(adminSession)))
 	api.Handle("GET /api/v1/admin/course", requireRole(auth.RoleAdmin, getAdminCourse(dependencies.Learning)))
 	api.Handle("PUT /api/v1/admin/course/tree", requireRole(auth.RoleAdmin, updateCourseTree(dependencies.Learning)))
@@ -118,6 +150,15 @@ func NewHandler(logger *slog.Logger, dependencies Dependencies) http.Handler {
 	api.Handle("PUT /api/v1/admin/lessons/{lessonId}/draft", requireRole(auth.RoleAdmin, updateLessonDraft(dependencies.Learning)))
 	api.Handle("POST /api/v1/admin/lessons/{lessonId}/preview", requireRole(auth.RoleAdmin, previewLesson(dependencies.Learning)))
 	api.Handle("POST /api/v1/admin/lessons/{lessonId}/publish", requireRole(auth.RoleAdmin, publishLesson(dependencies.Learning)))
+	api.Handle("GET /api/v1/admin/comments", requireRole(auth.RoleAdmin, listModerationComments(dependencies.Community)))
+	api.Handle("PUT /api/v1/admin/comments/{commentId}/visibility", requireRole(auth.RoleAdmin, setCommentVisibility(dependencies.Community)))
+	api.Handle("DELETE /api/v1/admin/comments/{commentId}", requireRole(auth.RoleAdmin, deleteAnyComment(dependencies.Community)))
+	api.Handle("PUT /api/v1/admin/comment-restrictions", requireRole(auth.RoleAdmin, setCommentRestriction(dependencies.Community)))
+	api.Handle("POST /api/v1/admin/projects/import/github", requireRole(auth.RoleAdmin, importGitHubProject(dependencies.Projects)))
+	api.Handle("POST /api/v1/admin/projects/import/zip", requireRole(auth.RoleAdmin, importZIPProject(dependencies.Projects)))
+	api.Handle("POST /api/v1/admin/projects/{projectId}/refresh", requireRole(auth.RoleAdmin, refreshProject(dependencies.Projects)))
+	api.Handle("POST /api/v1/admin/projects/{projectId}/annotations", requireRole(auth.RoleAdmin, createProjectAnnotation(dependencies.Projects)))
+	api.Handle("DELETE /api/v1/admin/projects/{projectId}/annotations/{annotationId}", requireRole(auth.RoleAdmin, deleteProjectAnnotation(dependencies.Projects)))
 	api.HandleFunc("/", notFound)
 
 	mux := http.NewServeMux()
@@ -389,6 +430,29 @@ func mapError(w http.ResponseWriter, request *http.Request, err error) {
 		writeCodedProblem(w, http.StatusConflict, "Lesson Changed", "The lesson has a newer published version. Reload it before completing.", "progress_version_conflict")
 	case errors.Is(err, progress.ErrCompletionNotReady):
 		writeCodedProblem(w, http.StatusConflict, "Lesson Is Not Complete", "Complete every required task before completing the lesson.", "lesson_completion_not_ready")
+	case errors.Is(err, community.ErrInvalid):
+		writeCodedProblem(w, http.StatusBadRequest, "Invalid Comment Request", "The comment request is invalid.", "comment_invalid")
+	case errors.Is(err, community.ErrNotFound):
+		writeCodedProblem(w, http.StatusNotFound, "Not Found", "The comment or target does not exist.", "comment_not_found")
+	case errors.Is(err, community.ErrForbidden):
+		writeCodedProblem(w, http.StatusForbidden, "Forbidden", "The comment belongs to another user.", "comment_forbidden")
+	case errors.Is(err, community.ErrWriteRestricted):
+		writeCodedProblem(w, http.StatusForbidden, "Comments Restricted", "Comment creation is restricted for this account.", "comments_write_restricted")
+	case errors.Is(err, community.ErrReplyUnavailable):
+		writeCodedProblem(w, http.StatusConflict, "Reply Unavailable", "The comment no longer accepts this action.", "comment_reply_unavailable")
+	case errors.Is(err, projectlib.ErrInvalid):
+		writeCodedProblem(w, http.StatusBadRequest, "Invalid Project Request", "The project library request is invalid.", "project_invalid")
+	case errors.Is(err, projectlib.ErrArchiveRejected):
+		writeCodedProblem(w, http.StatusUnprocessableEntity, "Project Archive Rejected", "The archive violates the project import policy.", "project_archive_rejected")
+	case errors.Is(err, projectlib.ErrNotFound):
+		writeCodedProblem(w, http.StatusNotFound, "Not Found", "The project, snapshot, file, or annotation does not exist.", "project_not_found")
+	case errors.Is(err, projectlib.ErrConflict):
+		writeCodedProblem(w, http.StatusConflict, "Project Conflict", "The project cannot perform this operation in its current state.", "project_conflict")
+	case errors.Is(err, projectlib.ErrFileNotViewable):
+		writeCodedProblem(w, http.StatusUnprocessableEntity, "File Not Viewable", "This snapshot file is binary or too large for text viewing.", "project_file_not_viewable")
+	case errors.Is(err, projectlib.ErrSourceFailure):
+		recordRequestFailure(request.Context(), err)
+		writeCodedProblem(w, http.StatusBadGateway, "Project Source Unavailable", "The project source or stored snapshot is unavailable.", "project_source_unavailable")
 	default:
 		recordRequestFailure(request.Context(), err)
 		writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "")

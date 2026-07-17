@@ -35,6 +35,16 @@ export function createPlatformRouter() {
         meta: { title: platformRoutes.projects.title },
       },
       {
+        ...platformRoutes.projectSnapshot,
+        component: () => import('@/pages/ProjectPage.vue'),
+        meta: { title: platformRoutes.projectSnapshot.title },
+      },
+      {
+        ...platformRoutes.project,
+        component: () => import('@/pages/ProjectPage.vue'),
+        meta: { title: platformRoutes.project.title },
+      },
+      {
         ...platformRoutes.profile,
         component: () => import('@/pages/ProfilePage.vue'),
         meta: { title: platformRoutes.profile.title },
@@ -43,6 +53,16 @@ export function createPlatformRouter() {
         ...platformRoutes.admin,
         component: () => import('@/pages/AdminPage.vue'),
         meta: { title: platformRoutes.admin.title, admin: true },
+      },
+      {
+        ...platformRoutes.adminComments,
+        component: () => import('@/pages/AdminCommentsPage.vue'),
+        meta: { title: platformRoutes.adminComments.title, admin: true },
+      },
+      {
+        ...platformRoutes.adminProjects,
+        component: () => import('@/pages/AdminProjectsPage.vue'),
+        meta: { title: platformRoutes.adminProjects.title, admin: true },
       },
       {
         ...platformRoutes.notFound,

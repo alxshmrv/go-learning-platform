@@ -1,0 +1,221 @@
+.comments-panel {
+  padding: 10px;
+  color: var(--carbon);
+  background: var(--canvas-soft);
+  border-top: 2px solid var(--ice);
+  border-right: 2px solid var(--chrome-indigo);
+  border-bottom: 4px solid var(--chrome-indigo);
+  border-left: 2px solid var(--periwinkle);
+}
+
+.comments-panel--compact {
+  margin: 0 8px 8px;
+  background: var(--platinum);
+}
+
+.comment-form {
+  display: grid;
+  gap: 6px;
+  margin: 9px 0;
+  padding: 9px;
+  background: var(--surface);
+  border-top: 2px solid var(--chrome-indigo);
+  border-right: 1px solid var(--ice);
+  border-bottom: 3px solid var(--hairline);
+  border-left: 2px solid var(--hairline);
+}
+
+.comment-form--reply {
+  margin-left: 32px;
+  background: var(--canvas-soft);
+}
+
+.comment-form label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .6px;
+  text-transform: uppercase;
+}
+
+.comment-form textarea {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+  padding: 7px;
+  color: var(--carbon);
+  font: 11px/1.45 Arial, sans-serif;
+  background: var(--surface);
+  border: 0;
+  border-top: 2px solid var(--chrome-indigo);
+  border-right: 2px solid var(--ice);
+  border-bottom: 2px solid var(--ice);
+  border-left: 2px solid var(--hairline);
+}
+
+.comment-form__actions,
+.comment-card footer,
+.moderation-list footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.comment-form__actions small {
+  margin-right: auto;
+  color: var(--body-muted);
+  font-size: 8px;
+}
+
+.comment-form__actions > button:not(.signal-button),
+.comment-card footer button,
+.moderation-list footer button {
+  min-height: 28px;
+  padding: 4px 8px;
+  color: var(--carbon);
+  font-size: 8px;
+  font-weight: 800;
+  text-transform: uppercase;
+  background: var(--amber);
+  border-top: 2px solid var(--amber-highlight);
+  border-right: 2px solid var(--nav-gold);
+  border-bottom: 3px solid var(--nav-gold);
+  border-left: 2px solid var(--amber-highlight);
+}
+
+.comment-form__actions > button:disabled,
+.comment-card footer button:disabled,
+.moderation-list footer button:disabled {
+  color: var(--control-disabled-edge);
+  background: var(--control-disabled);
+  border-color: var(--control-disabled-edge);
+}
+
+.comments-state {
+  margin: 9px 0;
+  padding: 12px;
+  color: var(--body-muted);
+  font-size: 10px;
+  text-align: center;
+  background: var(--surface);
+  border-bottom: 3px solid var(--hairline);
+}
+
+.comments-state--error {
+  color: var(--carbon);
+  background: #ffe0d5;
+  border-left: 4px solid var(--primary);
+}
+
+.comment-threads,
+.comment-replies,
+.moderation-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comment-card,
+.moderation-list li {
+  padding: 9px;
+  background: var(--surface);
+  border-top: 2px solid var(--ice);
+  border-right: 2px solid var(--chrome-indigo);
+  border-bottom: 3px solid var(--chrome-indigo);
+  border-left: 2px solid var(--periwinkle);
+}
+
+.comment-card--reply {
+  margin-left: 32px;
+  border-left-color: var(--utility);
+}
+
+.comment-card header,
+.moderation-list header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px dotted var(--hairline);
+}
+
+.comment-card header strong,
+.moderation-list header strong {
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.comment-card time,
+.moderation-list header span,
+.moderation-list code {
+  color: var(--body-muted);
+  font-size: 8px;
+}
+
+.comment-card p,
+.moderation-list p {
+  margin: 8px 0;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.comment-card__tombstone {
+  color: var(--body-muted);
+  font-style: italic;
+}
+
+.moderation-list {
+  padding: 10px;
+}
+
+.moderation-list header > div {
+  display: grid;
+  gap: 2px;
+}
+
+.moderation-list li[data-state="hidden"] {
+  border-left-color: var(--utility);
+}
+
+.moderation-list li[data-state="deleted"] {
+  opacity: .72;
+}
+
+.admin-grid a {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 72px;
+  padding: 8px;
+  color: var(--carbon);
+  text-decoration: none;
+  background: var(--surface);
+  border-top: 2px solid var(--ice);
+  border-right: 2px solid var(--chrome-indigo);
+  border-bottom: 4px solid var(--chrome-indigo);
+  border-left: 2px solid var(--periwinkle);
+}
+
+.admin-grid a strong,
+.admin-grid a small {
+  grid-column: 2;
+}
+
+.admin-grid a small {
+  color: var(--body-muted);
+  font-size: 8px;
+}
+
+.admin-grid a .admin-grid__icon {
+  grid-row: 1 / span 2;
+}
+
+.admin-grid a .admin-grid__forward {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+}

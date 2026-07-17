@@ -1,6 +1,11 @@
 # Go Learning Platform — Architecture
 
-> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation, Stage 1 Identity/shell, Stage 2 Content platform, Stage 3 Practice и Stage 4 Progress реализованы; следующая граница — Stage 5 Community and projects. Фактический срез и оставшиеся расхождения отслеживаются в [`STATUS.md`](./STATUS.md). Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes определяются до первого production deploy.
+> Документ фиксирует целевую архитектуру первой версии. Stage 0 Foundation, Stage 1 Identity/shell, Stage 2
+> Content platform, Stage 3 Practice, Stage 4 Progress и Stage 5 Community/Project Library реализованы; следующая
+> граница — Stage 6 Production readiness. Фактический срез и оставшиеся расхождения отслеживаются в
+> [`STATUS.md`](./STATUS.md).
+> Рабочее имя продукта пока не выбрано, поэтому окончательный module path и публичные package prefixes
+> определяются до первого production deploy.
 
 ## 1. Архитектурные цели
 
@@ -83,7 +88,7 @@ flowchart LR
 
 Backend — один Go module, один процесс API и отдельная короткоживущая команда миграций. Код группируется по возможностям продукта, а не по механическим слоям. `internal` запрещает внешнее использование implementation packages; `cmd` содержит только entrypoints и сборку зависимостей.
 
-Фактическая структура после Stage 4; `community` и `projectlib` пока содержат только границы без продуктовой реализации:
+Фактическая структура после Stage 5B:
 
 ```text
 backend/
@@ -108,6 +113,7 @@ backend/
 │   ├── dbsql/                   # generated sqlc code; руками не изменяется
 │   ├── blobstore/               # S3-compatible concrete adapter
 │   ├── coderunner/              # concrete internal Judge0 adapter с fixed sandbox limits
+│   ├── githubsource/             # controlled public GitHub exact-revision adapter
 │   └── identity/                # Keycloak/OIDC adapter
 ├── db/
 │   ├── queries/                 # reviewable sqlc input queries
@@ -325,7 +331,9 @@ frontend/src/
 │   ├── learning/        # course tree, lesson/media blocks и full Stage 2 authoring
 │   ├── practice/        # inline multi-file Monaco, autosave и Run/Test/Format/Solution
 │   ├── profile/         # profile/avatar API/query policy
-│   └── progress/        # completion, dashboard/course projection и cache policy
+│   ├── progress/        # completion, dashboard/course projection и cache policy
+│   ├── community/       # lesson/task/project discussions и admin moderation
+│   └── projects/        # catalog, import, immutable snapshot viewer и annotations
 ├── shared/
 │   ├── api/             # authenticated transport boundary
 │   └── ui/              # typed reusable UI contracts
@@ -338,7 +346,9 @@ frontend/src/
 └── test/                # shared Vitest setup
 ```
 
-Future `comments` и `projects` feature directories появляются только вместе с соответствующей Stage 5 реализацией. Course/lesson content contracts принадлежат `features/learning`, progress projection — `features/progress`; фактический срез и оставшиеся limitations находятся в [`STATUS.md`](./STATUS.md).
+Course/lesson content contracts принадлежат `features/learning`, progress projection — `features/progress`,
+discussion contracts — `features/community`, Project Library — `features/projects`; фактический срез и
+оставшиеся limitations находятся в [`STATUS.md`](./STATUS.md).
 
 ### Dependency ownership
 
@@ -382,19 +392,20 @@ ESLint автоматически запрещает верхнеуровнев�
 /course/lessons/:lessonSlug
 /practice/prototype
 /projects
+/projects/:projectId
+/projects/:projectId/snapshots/:snapshotId
 /profile
 /admin
+/admin/projects
+/admin/comments
 ```
 
-Будущие Stage 2B–5 routes добавляются в тот же catalog только вместе с реализацией:
+Планируемые admin routes добавляются в тот же catalog только вместе с реализацией:
 
 ```text
-/projects/:projectId
 /admin/course
 /admin/tasks
-/admin/projects
 /admin/users
-/admin/comments
 ```
 
 Все маршруты требуют авторизации. Admin routes дополнительно требуют роль `admin`.
@@ -538,6 +549,57 @@ Realm export не содержит пользователей или credentials
 - Импортированные файлы никогда не исполняются.
 - Refresh создаёт новый immutable snapshot и выполняется только администратором.
 
+### Stage 5B Project Library contract
+
+`projectlib` владеет import policy, snapshot/manifest model, catalog filters, annotations и consumer-owned
+`Repository`, `ObjectStore` и `GitHubSource` contracts. Concrete `postgres`, existing S3 adapter и отдельный
+standard-library GitHub HTTP client подключаются в `cmd/api`; `projectlib` не импортирует pgx/sqlc, AWS SDK,
+router или Judge0. Import/refresh выполняются синхронно под request context: external archive загружается до
+PostgreSQL transaction, полностью проверяется bounded parser, затем source ZIP и immutable file blobs получают
+opaque snapshot keys. Одна короткая database transaction создаёт project/snapshot/manifest/annotations metadata
+и переключает `current_snapshot_id`. При metadata failure service best-effort удаляет только объекты нового
+snapshot под bounded cleanup context; существующий current snapshot не меняется.
+
+GitHub adapter принимает только canonical HTTPS github.com repository identity, нормализует optional terminal
+`.git` suffix, вызывает GitHub REST API для default branch и exact commit SHA, затем скачивает ZIP exact revision. User URL никогда не становится
+произвольным outbound destination. Redirect допускается только между заранее разрешёнными HTTPS GitHub API/
+codeload hosts, response body ограничен 10 MiB, requests используют caller cancellation и общий long-lived
+HTTP client. Normal CI проверяет adapter через controlled local server и не обращается к публичному GitHub.
+
+ZIP normalizer работает только в памяти в пределах 32 MiB expanded budget и не извлекает entries на host
+filesystem. Он принимает directory/regular entries, удаляет один общий wrapper directory, NFC-нормализует и
+проверяет каждый relative slash path, отклоняет duplicate paths и special file modes, ограничивает compressed/
+expanded/per-file bytes, compression ratio, count, depth и path length. Manifest хранит path, byte size,
+SHA-256, media/language hint, line count, viewable flag и opaque object key. Binary/invalid UTF-8/over-512-KiB
+content не возвращается file endpoint. Project source никогда не проходит через `practice.Runner`.
+
+PostgreSQL хранит stable project metadata, immutable snapshots, immutable file manifests и annotations.
+`current_snapshot_id` переключается только на snapshot того же project; snapshot rows, source identity, commit,
+manifest и file identity защищены trigger от update/delete. Runtime role получает append/read для immutable
+tables и только необходимый update stable project current pointer и annotation CRUD. Destructive Down
+migration после появления project/comment data честно отказывается. Catalog query использует opaque keyset
+pagination и parameterized case-insensitive search/filter over title/description/tag arrays.
+
+Stage 5B API:
+
+```text
+GET    /api/v1/projects
+GET    /api/v1/projects/{projectId}
+GET    /api/v1/projects/{projectId}/snapshots/{snapshotId}
+GET    /api/v1/projects/{projectId}/snapshots/{snapshotId}/file?path={normalizedPath}
+POST   /api/v1/admin/projects/import/github
+POST   /api/v1/admin/projects/import/zip
+POST   /api/v1/admin/projects/{projectId}/refresh
+POST   /api/v1/admin/projects/{projectId}/annotations
+DELETE /api/v1/admin/projects/{projectId}/annotations/{annotationId}
+```
+
+Frontend `features/projects` владеет DTO, paths, filters, query keys, mutations и project-specific catalog/
+viewer/admin components. `/projects` — searchable catalog, `/projects/:projectId` может выбрать current or exact
+snapshot, `/admin/projects` — protected import/refresh/annotation console. Read-only code viewer загружается lazy,
+освобождает Monaco resources и не переиспользует editable practice state. Project comments используют
+`features/community` с новым `project` target; server-side target validation остаётся security boundary.
+
 ## 9. Object storage
 
 В object storage хранятся:
@@ -564,6 +626,37 @@ Stage 2 content images используют тот же private adapter, но ap
 - Модерация поддерживает hide, delete и запрет новых комментариев для профиля.
 - Реакций и notification delivery нет.
 
+### Stage 5A community contract
+
+Stage 5A реализует `lesson` и `task` targets; `project` добавляется миграцией Stage 5B вместе с реальной
+`Project` identity и foreign key. `community_comments` хранит stable id, target kind/id, nullable direct
+`parent_comment_id`, author `sub`, plain-text body, UTC creation time и hide/delete audit fields. Root и reply
+identity immutable. Delete является soft-delete: body очищается, row остаётся tombstone и физический `DELETE`
+runtime role не получает. `community_member_states` хранит один serialized write-restriction flag на `sub`.
+
+Create transaction блокирует member-state row, проверяет restriction, существование current published target
+и, для reply, root/same-target/visible/not-deleted contract. Admin restriction использует ту же row, поэтому
+порядок concurrent create/restrict определяется lock order без окна после подтверждённого запрета. Ordinary
+read DTO скрывает author subject и body hidden/deleted comments; admin DTO сохраняет subject и hidden body,
+но deleted body не восстанавливается.
+
+Thread pagination — opaque keyset cursor по `(root.created_at, root.id)` в прямой хронологии; `limit` считает
+roots, а их direct replies возвращаются сгруппированно. Admin moderation использует отдельный обратный keyset
+cursor по всем comments. Default page size — 20, maximum — 50. Comment text после trim содержит 1..2000
+Unicode code points; Markdown/HTML rendering и edit operation отсутствуют.
+
+Stage 5A API:
+
+```text
+GET    /api/v1/comments?targetType={lesson|task}&targetId={id}&cursor={cursor}&limit={limit}
+POST   /api/v1/comments
+DELETE /api/v1/comments/{commentId}
+GET    /api/v1/admin/comments?cursor={cursor}&limit={limit}
+PUT    /api/v1/admin/comments/{commentId}/visibility
+DELETE /api/v1/admin/comments/{commentId}
+PUT    /api/v1/admin/comment-restrictions
+```
+
 ## 11. Progress и аналитика
 
 - Progress вычисляется из опубликованных content/task versions и пользовательского состояния.
@@ -576,9 +669,11 @@ Stage 2 content images используют тот же private adapter, но ap
 
 ## 12. Docker и локальный DX
 
-### Текущее состояние после Stage 4
+### Текущее состояние после Stage 5B
 
-Foundation, Identity/shell, Content platform, Practice и Progress завершены; полная межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит dependency-aware graph:
+Foundation, Identity/shell, Content platform, Practice, Progress, Community и Project Library завершены; полная
+межэтапная матрица находится в [`STATUS.md`](./STATUS.md). По умолчанию `docker compose up` строит
+dependency-aware graph:
 
 ```text
 platform-postgres → platform-postgres-bootstrap → platform-migrator → platform-content-seed (local only)
@@ -607,7 +702,10 @@ platform-judge0-server
 platform-judge0-workers
 ```
 
-Product endpoints текущего среза — profile/avatar, published course/lesson/media, admin session/tree/lesson+practice authoring/preview/publish, persisted student practice Run/Test/Format/Solution, progress overview/lesson completion и activity heartbeat. Community/project data всё ещё отсутствуют либо представлены честными readouts/placeholders.
+Product endpoints текущего среза — profile/avatar, published course/lesson/media, admin session/tree/
+lesson+practice authoring/preview/publish, persisted student practice Run/Test/Format/Solution, progress overview/
+lesson completion/activity heartbeat, lesson/task/project comments, admin moderation и Project Library catalog/
+immutable snapshots/files/annotations/import/refresh.
 
 ### Host ports
 
@@ -629,11 +727,11 @@ Playwright использует отдельный disposable Compose project: f
 
 ### Compose
 
-- `docker-compose.yml` описывает полный Stage 2 + Stage 3 graph с healthchecks и `service_completed_successfully` для one-shot migration/bootstrap/seed jobs.
+- `docker-compose.yml` описывает полный текущий application/Runner graph с healthchecks и `service_completed_successfully` для one-shot migration/bootstrap/seed jobs.
 - PostgreSQL хранит business и Keycloak в отдельных databases/roles; bootstrap, migration owner и API runtime разделены, а runtime не может подключиться к identity database. MinIO bucket private и создаётся one-shot job.
 - API стартует только после migrator, local content seed, local identity bootstrap, bucket bootstrap и зарегистрированного Judge0 worker; readiness повторно проверяет PostgreSQL, object storage и code runner. Judge0 health endpoint остаётся read-only: он исключает только регистрации с просроченным Resque heartbeat и не запускает worker PID pruning из отдельного server container.
 - `docker-compose.production.yml` требует явные secrets/public issuer, отключает demo-user и demo-content bootstrap, использует optimized Keycloak, снимает host port API и добавляет hardening/resource limits.
-- `docker-compose.e2e.yml` меняет test-facing ports/issuer, content seed на deterministic reset и только для emulated ARM-host E2E повышает host-controlled compiler allowance до `60 CPU s / 90 wall s`; student runtime и base/production compiler limits не меняются. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; Playwright запрещает reuse существующего server, сбрасывает PostgreSQL content и MinIO lesson-image prefix перед каждым test и удаляет containers/network/volumes через graceful shutdown.
+- `docker-compose.e2e.yml` меняет test-facing ports/issuer, content seed на deterministic reset и только для emulated ARM-host E2E повышает host-controlled compiler allowance до `60 CPU s / 90 wall s`; student runtime и base/production compiler limits не меняются. `scripts/e2e-stack.sh` владеет lifecycle отдельного project; Playwright запрещает reuse существующего server, сбрасывает PostgreSQL content и MinIO lesson-image/project-snapshot prefixes перед каждым test и удаляет containers/network/volumes через graceful shutdown.
 - Frontend Docker build формирует `connect-src` CSP из того же `VITE_OIDC_URL`, что использует `keycloak-js`, поэтому смена E2E/production issuer не оставляет token endpoint заблокированным старым origin.
 - Realm export намеренно содержит только local redirect URIs. Production provisioning до deploy обязан установить точные HTTPS redirect URI/web origin выбранного frontend domain; wildcard для неизвестного будущего домена в Git не добавляется.
 - Judge0 API остаётся internal-only и аутентифицированным; только worker получает необходимый privileged/cgroup access, platform/browser не получают Judge0 topology или token.
@@ -654,6 +752,7 @@ make logs
 make build
 make test
 make test-integration
+make test-fuzz
 make test-e2e
 make lint
 make format
@@ -708,7 +807,9 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 
 - Vitest + Vue Test Utils — components, composables, auth/route policy и API client contracts.
 - Controlled `fetch` doubles — узкие API client scenarios; MSW добавляется, когда feature-level network workflows перестанут помещаться в этот seam.
-- Playwright — PKCE/profile/admin/desktop journeys, реальный Judge0 stdout smoke, sandbox/rate-limit matrix, content publication, persisted stdout/hidden Go test/solution/completion и Stage 4 activity/achievement flow.
+- Playwright — PKCE/profile/admin/desktop journeys, реальный Judge0 stdout smoke, sandbox/rate-limit matrix,
+  content publication, persisted stdout/hidden Go test/solution/completion, Stage 4 activity/achievement, Stage
+  5A two-context community moderation и Stage 5B ZIP import/catalog/viewer/annotation/project-comment flows.
 - `@axe-core/playwright`, keyboard journey и visual baselines — accessibility и console chrome regression ключевых страниц.
 - `@vitest/coverage-v8` — диагностическое coverage handwritten frontend code без процентного threshold до решения после Stage 2.
 
@@ -718,6 +819,7 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 - `sqlc generate` без незакоммиченного diff;
 - `go test -coverprofile=coverage.out ./...` с диагностическим artifact handwritten backend coverage;
 - `go test -tags=integration ./...` с PostgreSQL clean/upgrade migration, content publication/immutability и MinIO adapter tests;
+- bounded native fuzz run для ZIP parser security properties;
 - `go test -race ./...` отдельным обязательным job;
 - `go vet ./...`;
 - `go tool staticcheck ./...`;
@@ -728,7 +830,6 @@ Prometheus/Grafana/Loki/Tempo не являются зависимостями M
 
 ### CI gates после появления соответствующих подсистем
 
-- ZIP/GitHub import fuzz/security suites на Stage 5;
 - backup/restore и external deployment smoke на Stage 6.
 
 ## 15. Что заимствуем из Trenero

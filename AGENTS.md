@@ -21,19 +21,23 @@
 
 ## Current state
 
-Текущий этап — **Stage 4 complete: Progress**. Version-safe lesson completion, course aggregation, active time, local streak, 42-day activity calendar и milestone achievements завершены; MVP ещё не готов, следующая граница — Stage 5 Community and projects. Актуальная матрица находится в [`STATUS.md`](./STATUS.md).
+Текущий этап — **Stage 5B complete: Project Library**. Safe GitHub/ZIP import, immutable snapshots, read-only
+viewer, annotations, search/filter и project comments завершены; MVP ещё не готов, следующая граница — Stage 6
+Production readiness. Актуальная матрица находится в [`STATUS.md`](./STATUS.md).
 
 В репозитории реализован следующий срез:
 
-- `frontend/` — защищённая Vue SPA с Keycloak PKCE, role guard, real profile/avatar/course/lesson/progress queries, recoverable tree/lesson/practice editor, inline multi-file Monaco practice, shell-owned active-time heartbeat, real dashboard/course map, wide PC shell, Vitest coverage и Playwright/axe;
-- `backend/` — Go API с OIDC/JWT boundary, profile/content/admin/practice/progress/activity endpoints, pgx/sqlc persistence, atomic course-tree editing, immutable lesson/task publication и lesson completion, server-capped daily activity aggregation, safe Markdown/table renderer, private content images, hardened Judge0 adapter, readiness и отдельным `cmd/migrate`;
+- `frontend/` — защищённая Vue SPA с Keycloak PKCE, role guard, real profile/avatar/course/lesson/progress/community/project queries, recoverable tree/lesson/practice editor, inline multi-file Monaco practice, discussions/moderation, searchable Project Library с read-only Monaco viewer и admin import/annotation console, shell-owned active-time heartbeat, real dashboard/course map, wide PC shell, Vitest coverage и Playwright/axe;
+- `backend/` — Go API с OIDC/JWT boundary, profile/content/admin/practice/progress/activity/community/project endpoints, pgx/sqlc persistence, atomic course-tree editing, immutable lesson/task publication и project snapshots, serialized comment moderation/restrictions, bounded GitHub/ZIP import, server-capped daily activity aggregation, safe Markdown renderers, private S3 objects, hardened Judge0 adapter, readiness и отдельным `cmd/migrate`;
 - `docker-compose.yml` — PostgreSQL, migrator, отдельный local content seed, Keycloak + local bootstrap, MinIO + bucket bootstrap, internal-only Judge0 PostgreSQL/Redis/API/worker, platform API и frontend с health/dependency graph;
 - `docker-compose.production.yml` — required secrets, optimized Keycloak, disabled demo-user bootstrap и hardening для существующих services;
-- `docker-compose.e2e.yml` + `scripts/e2e-stack.sh` — disposable Playwright project с отдельными ports/volumes и deterministic content reset, без reuse developer database;
-- `.github/workflows/ci.yml` — backend/frontend diagnostic coverage, unit/race/static/security, sqlc clean-diff, PostgreSQL/MinIO integration, isolated PKCE E2E и base/E2E/production container config/build gates;
-- Judge0 обслуживает student Run/Test через backend-only adapter с Go 1.26.5, fixed runtime/compiler budgets, network off, user/direct-peer rate limits, cancellation и disposable resource/security matrix. Hidden checks и unrevealed solutions не возвращаются в browser; community/project surfaces не должны имитировать готовые операции.
+- `docker-compose.e2e.yml` + `scripts/e2e-stack.sh` — disposable Playwright project с отдельными ports/volumes и deterministic content/project-object reset, без reuse developer database;
+- `.github/workflows/ci.yml` — backend/frontend diagnostic coverage, unit/race/static/security/fuzz, sqlc clean-diff, PostgreSQL/MinIO integration, isolated PKCE E2E и base/E2E/production container config/build gates;
+- Judge0 обслуживает student Run/Test через backend-only adapter с Go 1.26.5, fixed runtime/compiler budgets, network off, user/direct-peer rate limits, cancellation и disposable resource/security matrix. Hidden checks и unrevealed solutions не возвращаются в browser; imported projects никогда не проходят через Runner.
 
-Identity/profile, shell, Content platform, Practice и Progress завершены. Demo lesson и две demo-задачи не являются реальным наполнением курса; community/project surfaces и production acceptance scenarios остаются незавершёнными.
+Identity/profile, shell, Content platform, Practice, Progress, Community и Project Library завершены. Demo lesson
+и две demo-задачи не являются реальным наполнением курса; production acceptance scenarios остаются
+незавершёнными.
 
 Исходные и инженерные референсы остаются read-only:
 
@@ -178,6 +182,7 @@ make logs
 make build
 make test
 make test-integration
+make test-fuzz
 make test-e2e
 make lint
 make format

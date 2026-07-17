@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { LessonBlock } from './api'
 import LessonImage from './LessonImage.vue'
+import CommentsPanel from '@/features/community/CommentsPanel.vue'
 import PracticeTask from '@/features/practice/PracticeTask.vue'
 
 withDefaults(
@@ -75,10 +76,10 @@ withDefaults(
         <figcaption v-if="block.title">{{ block.title }}</figcaption>
       </figure>
 
-      <PracticeTask
-        v-else-if="block.kind === 'practice' && block.taskId && interactivePractice !== false"
-        :task-id="block.taskId"
-      />
+      <template v-else-if="block.kind === 'practice' && block.taskId && interactivePractice !== false">
+        <PracticeTask :task-id="block.taskId" />
+        <CommentsPanel target-type="task" :target-id="block.taskId" compact />
+      </template>
 
       <section v-else-if="block.kind === 'practice'" class="lesson-block lesson-block--practice-preview">
         <strong>{{ block.task?.title || 'Практическое задание' }}</strong>

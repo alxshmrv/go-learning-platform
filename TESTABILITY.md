@@ -666,13 +666,35 @@ browser timer не заменяет server clock и PostgreSQL concurrency evide
 
 ### Stage 5 — Community и projects
 
-Добавить:
+**Stage 5A Community evidence закрыт:**
 
-- comment ownership/moderation/pagination tests;
-- ZIP/GitHub import security suite и native fuzzing;
-- immutable snapshot integration;
-- viewer binary/size/sanitization tests;
-- Playwright comments/moderation/import/viewer journeys.
+- domain tables для body Unicode boundary, target/reply invariants, opaque cursor validation, author delete,
+  tombstone projection и moderation states;
+- HTTP contracts для authenticated read/create, strict DTO/query pagination, no-subject regular payload,
+  owner/foreign delete, admin role, restriction и safe Problem Details;
+- PostgreSQL integration для published lesson/task target validation, root/reply ordering, keyset pages,
+  profile display-name join, same-target/one-level reply, concurrent restrict/create serialization,
+  hide/delete tombstones, least privilege и non-destructive migration rollback;
+- TanStack/Vue tests для isolated infinite caches, create/reply/delete invalidation, loading/empty/error/pending,
+  restriction feedback, semantic thread/reply forms и admin moderation actions;
+- disposable Playwright journey `student root → second authenticated user replies → admin hides + restricts →
+  blocked create → unrestrict → author delete`, axe и reviewed admin-comments visual baseline.
+
+**Stage 5B Project Library evidence закрыт:**
+
+- table/boundary tests закрывают exact metadata, GitHub URL/redirect/response-limit contract и controlled GitHub protocol;
+- ZIP security regression corpus закрывает traversal, absolute/drive/backslash, normalization duplicates, special
+  modes, compressed/expanded/count/per-file/ratio/depth/path limits плюс deterministic native fuzz properties;
+- service failure-path tests закрывают object cleanup и сохранение прежнего current snapshot при failed refresh;
+  PostgreSQL/MinIO integration — atomic import/rollback, immutable historical snapshot, current-pointer constraint,
+  exact source/file blobs, annotations и project target validation/comments;
+- HTTP contracts закрывают admin role, strict JSON/multipart/query DTO, bounded upload, catalog pagination/filter,
+  historical snapshot, non-viewable file denial и safe Problem Details;
+- Vue/TanStack tests закрывают filters, isolated project keys, import/refresh invalidation, viewer tabs/tree/README,
+  binary/oversized states, annotations, project comments и Monaco read-only disposal;
+- disposable Playwright admin ZIP import → catalog → README/tree/code/annotation/comment journey, axe, keyboard
+  path и reviewed project/admin visual baselines закрыты. Публичный GitHub не вызывается normal E2E: exact provider
+  protocol доказывает controlled adapter suite.
 
 ### Stage 6 — Production readiness
 

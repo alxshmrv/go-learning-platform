@@ -1,2 +1,2 @@
-// Package projectlib will own read-only project snapshots, imports, and annotations.
+// Package projectlib owns read-only project snapshots, imports, catalog queries, and annotations.
 package projectlib

@@ -140,6 +140,12 @@ async function mountPage(
     global: {
       plugins: [router, [VueQueryPlugin, { queryClient }]],
       provide: { [apiKey as symbol]: api },
+      stubs: {
+        CommentsPanel: {
+          props: ['targetType', 'targetId'],
+          template: '<div data-test="comments-panel">{{ targetType }} / {{ targetId }}</div>',
+        },
+      },
     },
   })
   return { queryClient, wrapper }
@@ -284,6 +290,7 @@ async function mountAdminPage(json: APIClient['json']) {
 			plugins: [[VueQueryPlugin, { queryClient }]],
 			provide: { [apiKey as symbol]: api },
 			stubs: {
+				RouterLink: { props: ['to'], template: '<a><slot /></a>' },
 				AdminLessonEditor: {
 					props: ['lessonId'],
 					template: '<div data-testid="admin-editor">{{ lessonId }}</div>',

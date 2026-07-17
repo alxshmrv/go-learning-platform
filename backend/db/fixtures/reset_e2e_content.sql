@@ -1,4 +1,10 @@
 TRUNCATE TABLE
+	community_comments,
+	community_member_states,
+	project_library_annotations,
+	project_library_files,
+	project_library_snapshots,
+	project_library_projects,
     learning_activity_days,
     learning_activity_state,
     lesson_progress,

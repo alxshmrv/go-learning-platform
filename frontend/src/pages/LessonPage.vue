@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 
 import gopherCourse from '@/assets/brand/gopher-course.png'
 import { routeLocation } from '@/app/navigation'
+import CommentsPanel from '@/features/community/CommentsPanel.vue'
 import LessonBlocks from '@/features/learning/LessonBlocks.vue'
 import { learningErrorMessage, usePublishedLesson } from '@/features/learning/api'
 import { useProfile } from '@/features/profile/api'
@@ -103,6 +104,7 @@ function confirmCompletion() {
               :auto-expand-c-sharp="profile.data.value?.autoExpandCSharp || false"
             />
           </BevelPanel>
+          <CommentsPanel target-type="lesson" :target-id="lesson.data.value.lessonId" />
         </main>
 
         <aside class="lesson-reading-rail" aria-label="Сведения об уроке">

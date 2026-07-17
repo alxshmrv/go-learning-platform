@@ -48,6 +48,11 @@ func renderMarkdown(source string) (string, error) {
 	return sanitized.String(), nil
 }
 
+// RenderMarkdown returns the same allowlisted HTML used by lesson content and project READMEs.
+func RenderMarkdown(source string) (string, error) {
+	return renderMarkdown(source)
+}
+
 func sanitizeMarkdownNode(node *html.Node) {
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
 		sanitizeMarkdownNode(child)

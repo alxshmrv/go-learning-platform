@@ -1,3 +1,4 @@
+.skip-link,
 .admin-content-flow__path small,
 .admin-content-flow .panel-header__meta,
 .admin-content-flow .version-cartridge small,
@@ -9,5 +10,13 @@
 
 .dashboard-page .activity-calendar time,
 .dashboard-page .activity-readouts > div:last-child dd {
+  visibility: hidden !important;
+}
+
+.moderation-list code {
+  visibility: hidden !important;
+}
+
+.content-page:has(.project-source-panel) .comment-card time {
   visibility: hidden !important;
 }

@@ -8,6 +8,28 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type CommunityComment struct {
+	ID              string             `json:"id"`
+	TargetKind      string             `json:"target_kind"`
+	TargetID        string             `json:"target_id"`
+	ParentCommentID pgtype.Text        `json:"parent_comment_id"`
+	AuthorSub       string             `json:"author_sub"`
+	Body            pgtype.Text        `json:"body"`
+	HiddenAt        pgtype.Timestamptz `json:"hidden_at"`
+	HiddenBySub     pgtype.Text        `json:"hidden_by_sub"`
+	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
+	DeletedBySub    pgtype.Text        `json:"deleted_by_sub"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ProjectTargetID pgtype.Text        `json:"project_target_id"`
+}
+
+type CommunityMemberState struct {
+	UserSub            string             `json:"user_sub"`
+	CommentsRestricted bool               `json:"comments_restricted"`
+	RestrictedAt       pgtype.Timestamptz `json:"restricted_at"`
+	RestrictedBySub    pgtype.Text        `json:"restricted_by_sub"`
+}
+
 type ContentAsset struct {
 	ID          string             `json:"id"`
 	ObjectKey   string             `json:"object_key"`
@@ -164,6 +186,54 @@ type PracticeTaskVersion struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+}
+
+type ProjectLibraryAnnotation struct {
+	ID         string             `json:"id"`
+	ProjectID  string             `json:"project_id"`
+	TargetKind string             `json:"target_kind"`
+	SnapshotID pgtype.Text        `json:"snapshot_id"`
+	FilePath   pgtype.Text        `json:"file_path"`
+	LineStart  pgtype.Int4        `json:"line_start"`
+	LineEnd    pgtype.Int4        `json:"line_end"`
+	Body       string             `json:"body"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type ProjectLibraryFile struct {
+	SnapshotID    string `json:"snapshot_id"`
+	Path          string `json:"path"`
+	ObjectKey     string `json:"object_key"`
+	SizeBytes     int64  `json:"size_bytes"`
+	ContentSha256 string `json:"content_sha256"`
+	Language      string `json:"language"`
+	LineCount     int32  `json:"line_count"`
+	Viewable      bool   `json:"viewable"`
+	IsReadme      bool   `json:"is_readme"`
+}
+
+type ProjectLibraryProject struct {
+	ID                string             `json:"id"`
+	SourceKind        string             `json:"source_kind"`
+	SourceUrl         pgtype.Text        `json:"source_url"`
+	Title             string             `json:"title"`
+	Description       string             `json:"description"`
+	Difficulty        string             `json:"difficulty"`
+	Topics            []string           `json:"topics"`
+	Technologies      []string           `json:"technologies"`
+	Practices         []string           `json:"practices"`
+	CurrentSnapshotID string             `json:"current_snapshot_id"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ProjectLibrarySnapshot struct {
+	ID              string             `json:"id"`
+	ProjectID       string             `json:"project_id"`
+	Ordinal         int32              `json:"ordinal"`
+	CommitSha       pgtype.Text        `json:"commit_sha"`
+	SourceObjectKey string             `json:"source_object_key"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
 type UserProfile struct {

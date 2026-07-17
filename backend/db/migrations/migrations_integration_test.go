@@ -81,9 +81,58 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("upgrade content schema: %v", err)
 	}
+	projectTx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin project downgrade probe: %v", err)
+	}
+	if _, err := projectTx.ExecContext(ctx, `
+		INSERT INTO project_library_projects (
+			id, source_kind, title, description, difficulty, topics, current_snapshot_id
+		) VALUES (
+			'migration-project', 'zip', 'Migration project', 'Rollback guard',
+			'beginner', ARRAY['Go'], 'migration-project-v1'
+		)
+	`); err != nil {
+		_ = projectTx.Rollback()
+		t.Fatalf("insert project downgrade probe: %v", err)
+	}
+	if _, err := projectTx.ExecContext(ctx, `
+		INSERT INTO project_library_snapshots (
+			id, project_id, ordinal, source_object_key
+		) VALUES (
+			'migration-project-v1', 'migration-project', 1, 'project-snapshots/migration-project-v1/source.zip'
+		)
+	`); err != nil {
+		_ = projectTx.Rollback()
+		t.Fatalf("insert project snapshot downgrade probe: %v", err)
+	}
+	if err := projectTx.Commit(); err != nil {
+		t.Fatalf("commit project downgrade probe: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 7); err == nil {
+		t.Fatal("project library downgrade with snapshot data error = nil")
+	}
+	if _, err := database.ExecContext(ctx, `
+		TRUNCATE TABLE
+			project_library_annotations,
+			project_library_files,
+			project_library_snapshots,
+			project_library_projects
+		CASCADE
+	`); err != nil {
+		t.Fatalf("remove project downgrade probe: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 7); err != nil {
+		t.Fatalf("downgrade empty project library: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 8); err != nil {
+		t.Fatalf("reapply project library migration: %v", err)
+	}
 	for _, table := range []string{
 		"courses", "course_sections", "course_modules", "lessons", "lesson_versions", "lesson_blocks",
 		"content_assets", "lesson_progress", "learning_activity_state", "learning_activity_days",
+		"community_comments", "community_member_states", "project_library_projects",
+		"project_library_snapshots", "project_library_files", "project_library_annotations",
 	} {
 		if err := database.QueryRowContext(ctx, "SELECT to_regclass($1)", "public."+table).Scan(&tableName); err != nil {
 			t.Fatalf("query upgraded table %s: %v", table, err)
@@ -91,6 +140,102 @@ func TestMigrationsUpgradeFromProfilesAndRollbackOnPostgres(t *testing.T) {
 		if !tableName.Valid {
 			t.Fatalf("table %s missing after upgrade", table)
 		}
+	}
+	for _, table := range []string{"community_comments", "community_member_states"} {
+		var canSelect, canInsert, canUpdate, canDelete bool
+		if err := database.QueryRowContext(ctx, `
+			SELECT has_table_privilege('platform_app', $1, 'SELECT'),
+			       has_table_privilege('platform_app', $1, 'INSERT'),
+			       has_table_privilege('platform_app', $1, 'UPDATE'),
+			       has_table_privilege('platform_app', $1, 'DELETE')
+		`, table).Scan(&canSelect, &canInsert, &canUpdate, &canDelete); err != nil {
+			t.Fatalf("read community privileges for %s: %v", table, err)
+		}
+		if !canSelect || !canInsert || !canUpdate || canDelete {
+			t.Fatalf("runtime community privileges for %s select=%t insert=%t update=%t delete=%t", table, canSelect, canInsert, canUpdate, canDelete)
+		}
+	}
+	for table, expected := range map[string][4]bool{
+		"project_library_projects":    {true, true, true, false},
+		"project_library_snapshots":   {true, true, false, false},
+		"project_library_files":       {true, true, false, false},
+		"project_library_annotations": {true, true, false, true},
+	} {
+		var canSelect, canInsert, canUpdate, canDelete bool
+		if err := database.QueryRowContext(ctx, `
+			SELECT has_table_privilege('platform_app', $1, 'SELECT'),
+			       has_table_privilege('platform_app', $1, 'INSERT'),
+			       has_table_privilege('platform_app', $1, 'UPDATE'),
+			       has_table_privilege('platform_app', $1, 'DELETE')
+		`, table).Scan(&canSelect, &canInsert, &canUpdate, &canDelete); err != nil {
+			t.Fatalf("read project privileges for %s: %v", table, err)
+		}
+		actual := [4]bool{canSelect, canInsert, canUpdate, canDelete}
+		if actual != expected {
+			t.Fatalf("runtime project privileges for %s = %v, want %v", table, actual, expected)
+		}
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO community_comments (id, target_kind, target_id, author_sub, body)
+		VALUES ('invalid-project-comment', 'project', 'missing-project', 'migration-student', 'probe')
+	`); err == nil {
+		t.Fatal("project comment accepted a missing project target")
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO community_member_states (user_sub, comments_restricted, restricted_at)
+		VALUES ('invalid-restriction-audit', TRUE, CURRENT_TIMESTAMP)
+	`); err == nil {
+		t.Fatal("community restriction audit accepted a missing actor")
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO community_comments (
+			id, target_kind, target_id, author_sub, body, hidden_at
+		) VALUES (
+			'invalid-comment-audit', 'lesson', 'lesson-demo', 'migration-student', 'probe', CURRENT_TIMESTAMP
+		)
+	`); err == nil {
+		t.Fatal("community visibility audit accepted a missing actor")
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO community_comments (
+			id, target_kind, target_id, author_sub, body, deleted_at
+		) VALUES (
+			'invalid-comment-delete-audit', 'lesson', 'lesson-demo', 'migration-student', NULL, CURRENT_TIMESTAMP
+		)
+	`); err == nil {
+		t.Fatal("community deletion audit accepted a missing actor")
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO community_comments (id, target_kind, target_id, author_sub, body)
+		VALUES ('immutable-comment-body', 'lesson', 'lesson-demo', 'migration-student', 'original')
+	`); err != nil {
+		t.Fatalf("insert immutable body probe: %v", err)
+	}
+	if _, err := database.ExecContext(ctx, `
+		UPDATE community_comments SET body = 'edited' WHERE id = 'immutable-comment-body'
+	`); err == nil {
+		t.Fatal("community trigger allowed comment body edit")
+	}
+	if _, err := database.ExecContext(ctx, `
+		DELETE FROM community_comments WHERE id = 'immutable-comment-body'
+	`); err != nil {
+		t.Fatalf("remove immutable body probe: %v", err)
+	}
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO community_member_states (user_sub) VALUES ('migration-student');
+		INSERT INTO community_comments (id, target_kind, target_id, author_sub, body)
+		VALUES ('migration-comment', 'lesson', 'lesson-demo', 'migration-student', 'probe');
+	`); err != nil {
+		t.Fatalf("insert community downgrade probe: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 6); err == nil {
+		t.Fatal("community downgrade with user data error = nil")
+	}
+	if _, err := database.ExecContext(ctx, `
+		DELETE FROM community_comments WHERE id = 'migration-comment';
+		DELETE FROM community_member_states WHERE user_sub = 'migration-student';
+	`); err != nil {
+		t.Fatalf("remove community downgrade probe: %v", err)
 	}
 	var revision int
 	var blockCount int

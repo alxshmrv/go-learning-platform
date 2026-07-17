@@ -10,6 +10,58 @@ const execFileAsync = promisify(execFile)
 const frontendURL = 'http://localhost:13100'
 const apiURL = 'http://127.0.0.1:15200'
 
+function crc32(input: Buffer) {
+  let crc = 0xffffffff
+  for (const byte of input) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1))
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function storedZIP(entries: Array<{ path: string; content: string | Buffer }>) {
+  const localParts: Buffer[] = []
+  const centralParts: Buffer[] = []
+  let offset = 0
+
+  for (const entry of entries) {
+    const name = Buffer.from(entry.path)
+    const content = Buffer.isBuffer(entry.content) ? entry.content : Buffer.from(entry.content)
+    const checksum = crc32(content)
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt32LE(checksum, 14)
+    local.writeUInt32LE(content.length, 18)
+    local.writeUInt32LE(content.length, 22)
+    local.writeUInt16LE(name.length, 26)
+    localParts.push(local, name, content)
+
+    const central = Buffer.alloc(46)
+    central.writeUInt32LE(0x02014b50, 0)
+    central.writeUInt16LE(20, 4)
+    central.writeUInt16LE(20, 6)
+    central.writeUInt32LE(checksum, 16)
+    central.writeUInt32LE(content.length, 20)
+    central.writeUInt32LE(content.length, 24)
+    central.writeUInt16LE(name.length, 28)
+    central.writeUInt32LE(offset, 42)
+    centralParts.push(central, name)
+    offset += local.length + name.length + content.length
+  }
+
+  const centralDirectory = Buffer.concat(centralParts)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(entries.length, 8)
+  end.writeUInt16LE(entries.length, 10)
+  end.writeUInt32LE(centralDirectory.length, 12)
+  end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...localParts, centralDirectory, end])
+}
+
 test.beforeEach(async () => {
   await execFileAsync('./scripts/e2e-stack.sh', ['reset-content'], { cwd: repoRoot })
 })
@@ -542,6 +594,160 @@ test('student is redirected away from the admin route', async ({ page }) => {
   await loginStudentAtBaseline(page)
   await page.goto('/admin')
   await expect(page).toHaveURL(`${frontendURL}/`)
+})
+
+test('comments preserve replies through moderation and enforce reversible author restrictions', async ({ page, browser }) => {
+  const rootText = 'E2E вопрос по уроку'
+  const replyText = 'E2E ответ администратора'
+  await loginStudentAtBaseline(page)
+  await page.goto('/course/lessons/first-go-file')
+  const studentDiscussion = page.getByRole('region', { name: 'Обсуждение урока' })
+  await studentDiscussion.getByRole('textbox', { name: 'Новый комментарий' }).fill(rootText)
+  await studentDiscussion.getByRole('button', { name: 'Отправить' }).click()
+  await expect(studentDiscussion.getByText(rootText, { exact: true })).toBeVisible()
+
+  const adminContext = await browser.newContext({ baseURL: frontendURL })
+  const adminPage = await adminContext.newPage()
+  try {
+    await login(adminPage, admin)
+    await adminPage.goto('/course/lessons/first-go-file')
+    const adminDiscussion = adminPage.getByRole('region', { name: 'Обсуждение урока' })
+    const rootThread = adminDiscussion.locator('.comment-thread').filter({ hasText: rootText })
+    await expect(rootThread).toBeVisible()
+    await rootThread.getByRole('button', { name: 'Ответить' }).click()
+    await rootThread.getByRole('textbox', { name: /Ответ для/ }).fill(replyText)
+    await rootThread.locator('form').getByRole('button', { name: 'Ответить' }).click()
+    await expect(rootThread.getByText(replyText, { exact: true })).toBeVisible()
+
+    await adminPage.goto('/admin/comments')
+    await expect(adminPage.getByRole('heading', { name: 'Модерация обсуждений' })).toBeVisible()
+    const moderationRoot = adminPage.locator('.moderation-list > li').filter({ hasText: rootText })
+    await moderationRoot.getByRole('button', { name: 'Скрыть' }).click()
+    await expect(moderationRoot.getByRole('button', { name: 'Вернуть' })).toBeVisible()
+    await moderationRoot.getByRole('button', { name: 'Ограничить автора' }).click()
+    await expect(moderationRoot.getByRole('button', { name: 'Снять ограничение' })).toBeVisible()
+    await expectNoAccessibilityViolations(adminPage)
+    await expect(adminPage).toHaveScreenshot('community-moderation.png', {
+      fullPage: true,
+      animations: 'disabled',
+      stylePath: screenshotStyle,
+    })
+
+    await page.reload()
+    await expect(studentDiscussion.getByText('Комментарий скрыт модератором.')).toBeVisible()
+    await expect(studentDiscussion.getByText(replyText, { exact: true })).toBeVisible()
+    await studentDiscussion.getByRole('textbox', { name: 'Новый комментарий' }).fill('Заблокированная запись')
+    await studentDiscussion.getByRole('button', { name: 'Отправить' }).click()
+    await expect(studentDiscussion.getByRole('alert')).toContainText('Администратор временно ограничил')
+
+    await moderationRoot.getByRole('button', { name: 'Снять ограничение' }).click()
+    await expect(moderationRoot.getByRole('button', { name: 'Ограничить автора' })).toBeVisible()
+    await studentDiscussion.getByRole('textbox', { name: 'Новый комментарий' }).fill('После снятия ограничения')
+    await studentDiscussion.getByRole('button', { name: 'Отправить' }).click()
+    const restoredComment = studentDiscussion.locator('.comment-thread').filter({ hasText: 'После снятия ограничения' })
+    await expect(restoredComment).toBeVisible()
+    await restoredComment.getByRole('button', { name: 'Удалить' }).click()
+    await expect(studentDiscussion.getByText('Комментарий удалён.')).toBeVisible()
+  } finally {
+    await adminContext.close()
+  }
+})
+
+test('admin ZIP import becomes a read-only project with annotations and comments', async ({ page, browser }) => {
+  test.setTimeout(60_000)
+  const projectTitle = 'E2E HTTP reference'
+  const annotation = 'Composition root keeps transport wiring explicit.'
+  const comment = 'Проверил immutable snapshot.'
+  const archive = storedZIP([
+    {
+      path: 'reference-project/README.md',
+      content: '# HTTP Reference\n\nSafe project README.',
+    },
+    {
+      path: 'reference-project/cmd/api/main.go',
+      content: 'package main\n\nfunc main() {}\n',
+    },
+    {
+      path: 'reference-project/assets/logo.bin',
+      content: Buffer.from([0, 1, 2, 3]),
+    },
+  ])
+
+  await login(page, admin)
+  await page.goto('/admin/projects')
+  await expect(page.getByRole('heading', { name: 'Project Library' })).toBeVisible()
+  await page.getByLabel('TITLE').fill(projectTitle)
+  await page.getByLabel('DESCRIPTION').fill('Bounded ZIP reference for the acceptance journey.')
+  await page.getByLabel('TOPICS').fill('Go, HTTP')
+  await page.getByLabel('TECHNOLOGIES').fill('net/http')
+  await page.getByLabel('PRACTICES').fill('Testing, Explicit DI')
+  await page.getByLabel('ZIP ARCHIVE').setInputFiles({
+    name: 'reference-project.zip',
+    mimeType: 'application/zip',
+    buffer: archive,
+  })
+  await page.getByRole('button', { name: 'Создать snapshot' }).click()
+  await expect(page.getByText('SNAPSHOT #1 СОХРАНЁН')).toBeVisible()
+  await expect(page).toHaveScreenshot('admin-projects.png', {
+    fullPage: true,
+    animations: 'disabled',
+    stylePath: screenshotStyle,
+  })
+  await page.getByRole('link', { name: /Открыть viewer/ }).click()
+
+  await expect(page.getByRole('heading', { name: projectTitle })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'HTTP Reference', exact: true })).toBeVisible()
+  await expect(page.getByRole('treeitem')).toHaveCount(6)
+  const mainFile = page.getByRole('treeitem').filter({ hasText: 'main.go' }).getByRole('button')
+  await mainFile.focus()
+  await expect(mainFile).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.project-source-panel .monaco-editor')).toBeVisible()
+  await expect(page.locator('.project-source-panel .view-lines')).toContainText('package main')
+  await page.getByRole('treeitem').filter({ hasText: 'logo.bin' }).getByRole('button').click()
+  await expect(page.getByText('не возвращается browser как text')).toBeVisible()
+
+  const annotationConsole = page.getByRole('region', { name: 'Управление пояснениями' })
+  await annotationConsole.locator('label').filter({ hasText: /^TARGET/ }).locator('select').selectOption('line')
+  await annotationConsole.locator('label').filter({ hasText: /^FILE/ }).locator('select').selectOption('cmd/api/main.go')
+  await annotationConsole.getByLabel('LINE START').fill('1')
+  await annotationConsole.getByLabel('LINE END').fill('3')
+  await annotationConsole.getByLabel('PLAIN TEXT').fill(annotation)
+  await annotationConsole.getByRole('button', { name: 'Добавить пояснение' }).click()
+  await expect(page.getByText(annotation, { exact: true }).first()).toBeVisible()
+  await mainFile.click()
+  await expect(page.locator('.project-source-panel .view-lines')).toContainText('package main')
+  await expect(page.locator('.project-annotations-panel').getByText(annotation, { exact: true })).toBeVisible()
+
+  const discussion = page.getByRole('region', { name: 'Обсуждение проекта' })
+  await discussion.getByRole('textbox', { name: 'Новый комментарий' }).fill(comment)
+  await discussion.getByRole('button', { name: 'Отправить' }).click()
+  await expect(discussion.getByText(comment, { exact: true })).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await expect(page).toHaveScreenshot('project-viewer.png', {
+    fullPage: true,
+    animations: 'disabled',
+    stylePath: screenshotStyle,
+  })
+
+  const studentContext = await browser.newContext({ baseURL: frontendURL })
+  const studentPage = await studentContext.newPage()
+  try {
+    await login(studentPage)
+    await studentPage.goto('/projects')
+    await expect(studentPage.getByText(projectTitle, { exact: true })).toBeVisible()
+    await studentPage.getByLabel('ПОИСК').fill('HTTP reference')
+    await studentPage.getByRole('button', { name: 'Найти' }).click()
+    await expect(studentPage.locator('.project-card')).toHaveCount(1)
+    await studentPage.getByRole('link', { name: /ОТКРЫТЬ/ }).click()
+    await studentPage.getByRole('treeitem').filter({ hasText: 'main.go' }).getByRole('button').click()
+    await expect(studentPage.getByText(annotation, { exact: true })).toBeVisible()
+    await expect(studentPage.getByRole('region', { name: 'Обсуждение проекта' }).getByText(comment, { exact: true })).toBeVisible()
+    await expect(studentPage.getByRole('button', { name: 'Новый snapshot' })).toHaveCount(0)
+  } finally {
+    await studentContext.close()
+  }
 })
 
 test('keyboard can skip the console chrome and focus the main content', async ({ page }) => {

@@ -1,4 +1,4 @@
-.PHONY: up down restart status logs build test test-integration test-e2e lint format generate migrate seed migration-status compose-config
+.PHONY: up down restart status logs build test test-integration test-fuzz test-e2e lint format generate migrate seed migration-status compose-config
 
 up:
 	docker compose up --build -d --wait
@@ -25,6 +25,9 @@ test:
 
 test-integration:
 	cd backend && go test -tags=integration ./...
+
+test-fuzz:
+	cd backend && go test ./internal/projectlib -run='^$$' -fuzz='^FuzzParseZIPNeverReturnsUnsafeManifest$$' -fuzztime=10s
 
 test-e2e:
 	cd frontend && npm run test:e2e

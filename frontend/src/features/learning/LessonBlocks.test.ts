@@ -96,17 +96,23 @@ describe('LessonBlocks', () => {
           props: ['taskId'],
           template: '<div data-test="interactive-practice">{{ taskId }}</div>',
         },
+        CommentsPanel: {
+          props: ['targetType', 'targetId'],
+          template: '<div data-test="task-comments">{{ targetType }} / {{ targetId }}</div>',
+        },
       },
     }
 
     const published = mount(LessonBlocks, { props: { blocks: [practiceBlock] }, global })
     expect(published.get('[data-test="interactive-practice"]').text()).toBe('task-1')
+    expect(published.get('[data-test="task-comments"]').text()).toBe('task / task-1')
 
     const preview = mount(LessonBlocks, {
       props: { blocks: [practiceBlock], interactivePractice: false },
       global,
     })
     expect(preview.find('[data-test="interactive-practice"]').exists()).toBe(false)
+    expect(preview.find('[data-test="task-comments"]').exists()).toBe(false)
     expect(preview.text()).toContain('Напечатайте приветствие')
   })
 })
