@@ -42,11 +42,10 @@ Identity/profile, shell, Content platform, Practice, Progress, Community, Projec
 
 Исходные и инженерные референсы остаются read-only:
 
-- `go-theory/` — существующие заметки, практические идеи и прототип тренажёра.
 - `C#-ref/` — педагогический референс .NET/backend-курса.
 - `/Users/alxshmrv/Trenero/app` — read-only инженерный референс для структуры, DX, Compose, Keycloak, MinIO, CI и production дисциплины.
 
-Не изменяй `go-theory/`, `C#-ref/` или Trenero при реализации платформы, если пользователь отдельно не попросил изменить контент или reference project.
+Не изменяй `C#-ref/` или Trenero при реализации платформы, если пользователь отдельно не попросил изменить контент или reference project.
 
 ## Product invariants
 
